@@ -7,7 +7,7 @@
     {id:'gemini', provider:'agy', name:'Gemini', account:'Antigravity (Gemini)'},
     {id:'local',provider:'local',name:'Local',account:'Local'},
   ];
-  const EFFORTS = {none:'None', minimal:'Minimal', low:'Light', medium:'Medium', high:'High', xhigh:'Extra High', max:'Max', ultra:'Ultra'};
+  const EFFORTS = new Proxy({none:'None', minimal:'Minimal', low:'Light', medium:'Medium', high:'High', xhigh:'Extra High', max:'Max', ultra:'Ultra'}, {get:(target,key)=>window.MobileCodexLocale.language()==='zh' ? ({none:'无',minimal:'最低',low:'轻量',medium:'中等',high:'高',xhigh:'极高',max:'最大',ultra:'超高'})[key] : target[key]});
   const MODES = [{id:'chat', label:'대화만'}, {id:'read', label:'프로젝트 읽기'}, {id:'write', label:'프로젝트 수정'}];
   const PROVIDER_STATE = {ready:'연결됨', missing:'CLI 설치 필요', login_required:'로그인 필요', unverified:'상태 확인 불가', unavailable:'실행 확인 필요', unsupported:'업데이트 필요', unchecked:'확인 전', installing:'설치 중…', login:'로그인 진행 중…'};
   window.MobileCodexAgents = { init({call, getState, toast, show, close, closeAddMenu, closeFilePanel, openAccounts, openLinuxSettings, usageGauge, usageTime, getCharacters, characterIcon, agentAvatar}) {

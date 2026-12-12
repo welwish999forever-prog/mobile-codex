@@ -31,14 +31,29 @@ public final class LinuxCodexRuntime {
         this.enabled = enabled;
     }
 
+    private static final String BUNDLED = "0.177.3";
+    private static final String PIN = "sha512-UKpOueFYuSQzb9g004tLHgrGbTTBSQ9NVU5AOLxI+urQkaXayKKrEUj5SJtnmdmm8ADSboSICNIT3EUplwoXPA==";
+    android.content.res.AssetManager assets;
+    volatile String phase = "等待启用 Linux";
+    synchronized void retry() {
+        if (checking) return;
+        rejected = "";
+        nextCheck = 0;
+        check();
+    }
     public synchronized void check() {
         long now = System.nanoTime();
         if (checking || (nextCheck != 0 && now - nextCheck < 0) || !enabled.getAsBoolean()) return;
-        checking = true;
+        checking = true; phase = "检查 Linux CLI";
         Thread worker = new Thread(() -> {
             boolean success = false;
-            try { update(); success = true; }
-            catch (Exception e) { android.util.Log.w("CodexUpdate", "Linux CLI update deferred: " + e.getClass().getSimpleName()); }
+            try {
+                boolean initial = selected() == null;
+                update(initial);
+                success = true;
+                phase = "就绪，打开模型列表刷新";
+            }
+            catch (Exception e) { phase += " 失败 · " + e.getClass().getSimpleName(); android.util.Log.w("CodexUpdate", "Linux CLI update deferred: " + e.getClass().getSimpleName()); }
             finally {
                 synchronized (this) {
                     nextCheck = System.nanoTime() + (success ? TimeUnit.HOURS.toNanos(6) : TimeUnit.MINUTES.toNanos(5));
@@ -64,7 +79,7 @@ public final class LinuxCodexRuntime {
         } catch (IOException e) { return null; }
     }
 
-    public void reject(File release) { if (release != null) rejected = release.getName(); }
+    public void reject(File release) { if (release != null) { rejected = release.getName(); phase = "启动失败，已回退到 Android"; } }
 
     private static InputStream open(String url, int limit) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
@@ -96,14 +111,20 @@ public final class LinuxCodexRuntime {
         }
     }
 
-    private void update() throws Exception {
+    private void update(boolean initial) throws Exception {
         Files.createDirectories(store.toPath());
         cleanColdStore();
-        JSONObject manifest = metadata("latest");
-        String version = manifest.getString("version");
-        if (!version.matches(VERSION) || !("npm:@openai/codex@" + version + "-linux-arm64").equals(
-                manifest.getJSONObject("optionalDependencies").getString("@openai/codex-linux-arm64")))
-            throw new IOException("Unknown Codex distribution");
+        String version = BUNDLED;
+        if (!initial) {
+            phase = "检查 npm 更新";
+            JSONObject manifest = metadata("latest");
+            version = manifest.getString("version");
+            if (!version.matches(VERSION) || !("npm:@openai/codex@" + version + "-linux-arm64").equals(
+                    manifest.getJSONObject("optionalDependencies").getString("@openai/codex-linux-arm64")))
+                throw new IOException("Unknown Codex distribution");
+            if (version.startsWith("0.") && Integer.parseInt(version.split("[.]")[1]) < 177)
+                throw new IOException("Older CLI");
+        }
         File release = new File(store, version);
         if (!binary(release).isFile()) stage(release, version);
         if (!enabled.getAsBoolean()) return;
@@ -115,25 +136,32 @@ public final class LinuxCodexRuntime {
     }
 
     private void stage(File release, String version) throws Exception {
+        boolean offline = version.equals(BUNDLED);
+        String integrity = PIN, url = "";
+        if (!offline) {
         String platformVersion = version + "-linux-arm64";
         JSONObject pkg = metadata(platformVersion);
         JSONObject dist = pkg.getJSONObject("dist");
-        String url = REGISTRY + "-/codex-" + platformVersion + ".tgz";
-        String integrity = dist.getString("integrity");
+        url = REGISTRY + "-/codex-" + platformVersion + ".tgz";
+        integrity = dist.getString("integrity");
         if (!platformVersion.equals(pkg.getString("version")) || !url.equals(dist.getString("tarball")) ||
                 !integrity.startsWith("sha512-") || dist.getLong("unpackedSize") > 1024L * MIB)
             throw new IOException("Invalid Codex package metadata");
+        }
+        phase = offline ? "校验内置 CLI 0.177.3" : "下载 " + version;
         File tmp = Files.createTempDirectory(store.toPath(), ".staging-").toFile();
         try {
             File archive = new File(tmp, "codex.tgz");
             MessageDigest hash = MessageDigest.getInstance("SHA-512");
-            try (InputStream in = open(url, 300 * MIB); OutputStream out = new java.security.DigestOutputStream(new FileOutputStream(archive), hash)) {
+            try (InputStream in = offline ? assets.open("linux/cli.tgz") : open(url, 300 * MIB); OutputStream out = new java.security.DigestOutputStream(new FileOutputStream(archive), hash)) {
                 copy(in, out, 300 * MIB);
             }
             if (!MessageDigest.isEqual(Base64.getDecoder().decode(integrity.substring(7)), hash.digest()))
                 throw new IOException("Codex integrity mismatch");
+            phase = "解压 CLI";
             runProbe(guest(tmp, Collections.singletonList(tmp), Arrays.asList("/usr/bin/tar", "-xzf", archive.getAbsolutePath(), "--no-same-owner")), null);
             Files.delete(archive.toPath());
+            phase = "验证可执行文件";
             String executable = binary(tmp).getAbsolutePath();
             runProbe(guest(tmp, Collections.singletonList(tmp), Arrays.asList(executable, "--version")), "codex-cli " + version);
             // Validate the actual RPC handshake using a disposable account home.
@@ -141,6 +169,7 @@ public final class LinuxCodexRuntime {
             File probeHome = new File(tmp, ".probe");
             Files.createDirectories(probeHome.toPath());
             smoke.environment().put("CODEX_HOME", probeHome.toString());
+            phase = "验证 app-server";
             probeServer(smoke);
             delete(probeHome.toPath());
             Files.move(tmp.toPath(), release.toPath(), StandardCopyOption.ATOMIC_MOVE);
@@ -198,7 +227,7 @@ public final class LinuxCodexRuntime {
         try {
             child = builder.redirectOutput(output).redirectError(new File("/dev/null")).start();
             child.getOutputStream().close();
-            if (!child.waitFor(90, TimeUnit.SECONDS) || child.exitValue() != 0) throw new IOException("Codex guest probe failed");
+            if (!child.waitFor(240, TimeUnit.SECONDS) || child.exitValue() != 0) throw new IOException("Codex guest probe failed");
             if (expected != null && (output.length() > MIB || !new String(Files.readAllBytes(output.toPath()), StandardCharsets.UTF_8).contains(expected)))
                 throw new IOException("Unexpected Codex probe response");
         } finally { if (child != null && child.isAlive()) child.destroyForcibly(); Files.deleteIfExists(output.toPath()); }

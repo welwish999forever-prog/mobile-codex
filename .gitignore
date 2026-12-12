@@ -41,3 +41,4 @@ render.experimental.xml
 *.key
 *signing-key*.zip
 /signing/
+/app/src/main/assets/linux/cli.tgz

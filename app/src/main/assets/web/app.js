@@ -2,6 +2,19 @@
 (() => {
   'use strict';
   const L = window.MobileCodexLocale, t = L.t;
+  const ww = (zh,en) => L.language() === 'zh' ? zh : en;
+  const phaseLabel = text => {
+    if (L.language() === 'zh') return text;
+    for (const [zh,en] of Object.entries({
+      '等待启用 Linux':'Waiting for Linux', '检查 Linux CLI':'Checking Linux CLI',
+      '就绪，打开模型列表刷新':'Ready. Open the model picker to refresh.',
+      '启动失败，已回退到 Android':'Startup failed. Using Android runtime.',
+      '检查 npm 更新':'Checking npm for updates', '校验内置 CLI':'Verifying bundled CLI',
+      '下载 ':'Downloading ', '解压 CLI':'Extracting CLI','验证可执行文件':'Verifying executable',
+      '验证 app-server':'Checking app-server',' 失败 · ':' failed · ','未连接':'Disconnected'
+    })) text = String(text || '').replace(zh,en);
+    return text;
+  };
   const LEGACY_PRO_MODEL = 'chatgpt-web:gpt-6-pro', LEGACY_PRO_LABEL = 'GPT-6-Pro';
   const $ = id => document.getElementById(id), C = window.UiCore;
   const pending = new Map(), requestQueue = new Map();
@@ -698,6 +711,29 @@
       for (const receipt of result.receipts || []) acceptVoiceReceipt(receipt);
     } catch { /* Receipts remain native until the next resume or startup. */ }
   }
+  let announcedRelease = '';
+  function announceWelWishUpdate(value, release) {
+    if (!release || !value.available || release.repository !== 'welwish999forever-prog/mobile-codex' ||
+        !release.sha256 || announcedRelease === release.sha256 || document.querySelector('dialog[open]')) return;
+    announcedRelease = release.sha256;
+    const dialog = document.createElement('dialog');
+    dialog.style.cssText = 'max-width:min(88vw,420px);border:0;border-radius:20px;padding:22px;color:CanvasText;background:Canvas';
+    const notes = node('p', (release.notes || ww('查看新版详情及下载进度','View this release and download progress.')).slice(0,1200));
+    notes.style.cssText = 'max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+    const later = node('button',ww('稍后','Later'),'secondary-button');
+    const open = node('button',ww('查看更新','View update'),'secondary-button');
+    later.onclick = () => dialog.close();
+    open.onclick = () => {
+      dialog.close();
+      show('settings-dialog');
+      selectSettingsTab('updates');
+      loadUpdates();
+    };
+    dialog.append(node('strong','WelWish Code ' + release.versionName + ww(' 可更新',' available')), notes, later, open);
+    dialog.onclose = () => dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+  }
   function drawUpdates(value) {
     if (!value || (Number.isFinite(value.revision) && value.revision < (updateState.revision || 0))) return;
     updateState = value;
@@ -717,6 +753,7 @@
     $('update-download').hidden = !value.available || !!value.ready; $('update-download').disabled = busy || updateSourceDirty;
     $('update-permission').hidden = !value.ready || !!value.canInstall; $('update-permission').disabled = busy;
     $('update-install').hidden = !value.ready; $('update-install').disabled = busy || updateSourceDirty || !value.canInstall || state.busy;
+    announceWelWishUpdate(value, release);
     $('update-clear').hidden = !value.ready && !value.hasDownload; $('update-clear').disabled = busy;
   }
   async function loadUpdates() { try { drawUpdates(await call('updates.state')); } catch(error) { $('update-status').textContent = error.message; } }
@@ -1262,7 +1299,7 @@
     const selected = state.models.find(m => (m.model || m.id) === $('model').value);
     const previous = $('effort').value, values = selected?.supportedReasoningEfforts || [];
     $('effort').replaceChildren(); $('effort').disabled = !values.length;
-    for (const e of values) $('effort').add(new Option(({none:'None',minimal:'Minimal',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Max',ultra:'Ultra'})[e.reasoningEffort] || e.reasoningEffort, e.reasoningEffort));
+    for (const e of values) $('effort').add(new Option((L.language()==='zh' ? {none:'无',minimal:'最低',low:'轻量',medium:'中等',high:'高',xhigh:'极高',max:'最大',ultra:'超高'} : {none:'None',minimal:'Minimal',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Max',ultra:'Ultra'})[e.reasoningEffort] || e.reasoningEffort, e.reasoningEffort));
     if (!values.length) $('effort').add(new Option(t('추론 설정 정보 없음'), ''));
     $('effort').value = values.some(e => e.reasoningEffort === previous) ? previous : (values.some(e => e.reasoningEffort === selected?.defaultReasoningEffort) ? selected.defaultReasoningEffort : values[0]?.reasoningEffort || '');
     optionsSummary();
@@ -1343,7 +1380,25 @@
     const voiceCopy = node('span'), voiceTitle = node('strong', t('Live에 Linux Codex 사용'));
     voiceTitle.id = 'linux-voice-title'; voiceCopy.append(voiceTitle);
     voiceRow.append(voiceCopy, voiceToggle);
-    card.append(heading, details, status, progress, actions, enableRow, voiceRow); tools.append(card);
+    const infoCLI = node('p', ww('启用 Linux 后自动安装内置 CLI 0.177.3。首次安装请保持前台。','Enable Linux to install the bundled CLI 0.177.3. Keep the app open during setup.'));
+    infoCLI.style.whiteSpace = 'pre-line';
+    infoCLI.setAttribute('role','status');
+    const showCLI = async retryCli => {
+      try {
+        const result = await call('linux.status', {retryCli});
+        infoCLI.textContent = [ww('当前运行 · ','Running · ') + phaseLabel(result.cliRunning), 'Linux CLI · ' + result.cliAvailable, phaseLabel(result.cliPhase)].join('\n');
+      } catch (e) { infoCLI.textContent = String(e); }
+    };
+    const refreshCLI = node('button',ww('查看运行版本','Show runtime version'));
+    const retryCLI = node('button',ww('安装 / 检查更新','Install / check CLI updates'));
+    window.addEventListener('welwish-language', () => {
+      refreshCLI.textContent = ww('查看运行版本','Show runtime version');
+      retryCLI.textContent = ww('安装 / 检查更新','Install / check CLI updates');
+      showCLI(false);
+    });
+    refreshCLI.onclick = () => showCLI(false);
+    retryCLI.onclick = () => showCLI(true);
+    card.append(heading, details, status, progress, actions, enableRow, voiceRow, infoCLI, refreshCLI, retryCLI); tools.append(card);
     voice.addEventListener('change', async () => {
       if (linuxRequestPending) return;
       const wanted = voice.checked;
@@ -2098,7 +2153,7 @@
     const date = new Date(value * 1000); if (!Number.isFinite(date.getTime())) return '';
     const options = {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'};
     if (date.getFullYear() !== new Date().getFullYear()) options.year = 'numeric';
-    return date.toLocaleString(L.language() === 'ko' ? 'ko-KR' : 'en-US', options);
+    return date.toLocaleString(L.language() === 'ko' ? 'ko-KR' : ww('zh-CN','en-US'), options);
   }
   function usageDuration(value) {
     if (value === 10080) return t('주간 한도');
@@ -2867,7 +2922,7 @@
   on('language', async () => {
     const choice = $('language').value;
     try { await call('ui.locale', {language:choice}); } catch (error) { $('language').value = L.choice(); throw error; }
-    saveDraft(); saveOptions(); L.set(choice);
+    saveDraft(); saveOptions(); L.set(choice); window.dispatchEvent(new Event('welwish-language'));
     for (const [buttonId, , collapseLabel, expandLabel] of sidebarSections) labelSidebarSection($(buttonId), collapseLabel, expandLabel);
     agentUi?.localize();
     const sizeRow = $('text-size').closest('.text-size-row');

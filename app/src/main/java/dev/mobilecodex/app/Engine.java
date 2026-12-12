@@ -281,6 +281,7 @@ public final class Engine {
         linux = new LinuxRuntime(context, devTools, this::linuxChanged);
         linuxCodex = new LinuxCodexRuntime(context.getFilesDir(), new File(context.getApplicationInfo().nativeLibraryDir == null ? "/missing-native" : context.getApplicationInfo().nativeLibraryDir),
             () -> linux.status().optBoolean("enabled"));
+        linuxCodex.assets = context.getAssets();
         changes = new ChangeReview(new File(context.getFilesDir(), "change-backups"), this::git);
         workDir = new File(context.getFilesDir(), "workspace"); workDir.mkdirs();
         stateFile = new File(context.getFilesDir(), "sessions.json");
@@ -1152,7 +1153,14 @@ public final class Engine {
                         models = latest; publish(); reply.complete(obj("models", models), null);
                     }
                     case "devtools.check" -> { JSONObject result = devTools.check(codexHome.root(), runtimeAliases()); publish(); reply.complete(result, null); }
-                    case "linux.status" -> reply.complete(linux.status(), null);
+                    case "linux.status" -> {
+                        if (args.optBoolean("retryCli")) linuxCodex.retry();
+                        File installed = linuxCodex.selected();
+                        reply.complete(linux.status().put("cliPhase", linuxCodex.phase)
+                            .put("cliAvailable", installed == null ? "—" : installed.getName())
+                            .put("cliRunning", !ready || process == null || !process.isAlive() ? "未连接" :
+                                processRelease == null ? "Android" : "Linux " + processRelease.getName()), null);
+                    }
                     case "linux.install" -> {
                         context.startForegroundService(new Intent(context, EngineService.class));
                         try { linux.install(codexHome.root(), runtimeAliases()); reply.complete(linux.status(), null); }

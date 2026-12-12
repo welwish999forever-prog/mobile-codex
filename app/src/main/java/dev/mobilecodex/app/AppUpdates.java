@@ -25,7 +25,7 @@ import static dev.mobilecodex.app.core.Json.*;
 final class AppUpdates {
     interface InstallResult { void complete(File apk, Exception error); }
     interface ReleaseSource { JSONArray read(String repository) throws Exception; }
-    private static final String OFFICIAL_REPOSITORY="nokryong/mobile-codex";
+    private static final String OFFICIAL_REPOSITORY="welwish999forever-prog/mobile-codex";
     private static final long AUTO_INTERVAL=TimeUnit.HOURS.toMillis(6);
     private final Context context;
     private final SharedPreferences prefs;
@@ -44,6 +44,7 @@ final class AppUpdates {
     }
     AppUpdates(Context context, Consumer<JSONObject> listener, ReleaseSource releases) {
         this.context=context.getApplicationContext();this.listener=listener;prefs=context.getSharedPreferences("app-updates",0);directory=new File(context.getCacheDir(),"app-updates");
+        if ("nokryong/mobile-codex".equals(prefs.getString("repository",""))) prefs.edit().remove("repository").remove("autoCheckAt").remove("autoDownloadAt").remove("checkedCandidate").remove("downloaded").apply();
         this.releases=releases!=null?releases:repo->new JSONArray(new String(readSmall("https://api.github.com/repos/"+repo+"/releases?per_page=20"),StandardCharsets.UTF_8));
         File[] partials=directory.listFiles((dir,name)->name.endsWith(".part"));
         if(partials!=null && partials.length>0){for(File partial:partials)partial.delete();message=t("이전 다운로드가 중단됐습니다. 업데이트를 다시 확인해 주세요.");}

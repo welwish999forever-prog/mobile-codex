@@ -9,6 +9,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 import static dev.mobilecodex.app.core.Json.*;
 public class UpdateCatalogTest {
+    @Test public void welwishSignedReleaseNaming() throws Exception {
+        JSONObject entry = new JSONObject(release("0.5.4",false).toString().replace("mobile-codex-", "welwish-code-"));
+        assertEquals("0.5.4",UpdateCatalog.latest(array(entry),"owner/repo",false).getString("versionName"));
+        assertNull(UpdateCatalog.latest(array(entry),"other/repo",false));
+        entry.getJSONArray("assets").getJSONObject(0).remove("digest");
+        assertNull(UpdateCatalog.latest(array(entry),"owner/repo",false));
+    }
     private JSONObject release(String version,boolean pre){String name="mobile-codex-"+version+"-arm64.apk";return obj("tag_name","v"+version,"prerelease",pre,"body","<script>untrusted</script>","assets",array(obj("name",name,"state","uploaded","size",100,"digest","sha256:"+"ab".repeat(32),"browser_download_url","https://github.com/owner/repo/releases/download/v"+version+"/"+name)));}
     @Test public void numericAndPrereleaseVersionsSortCorrectly()throws Exception{
         assertTrue(UpdateCatalog.compare("0.1.11-alpha","0.1.9")>0);assertTrue(UpdateCatalog.compare("1.0.0","1.0.0-rc.2")>0);

@@ -1,0 +1,9 @@
+<resources>
+<string name="phone_use_label">WelWish Code 手机控制</string>
+<string name="phone_use_description">在应用内启用控制后，Codex 可把其他应用的屏幕内容和截图发给 AI 服务，并按你的要求点击、输入和滚动。屏幕信息可能保留在聊天记录中。可随时点击屏幕上的停止按钮。仅授予无障碍权限不会启动控制。</string>
+<string name="codex_usage_widget">Codex 用量</string>
+<string name="claude_usage_widget">Claude 用量</string>
+<string name="gemini_usage_widget">Gemini 用量</string>
+<string name="usage_widget_description">剩余额度和重置时间</string>
+<string name="usage_widget_refresh">刷新用量</string>
+</resources>

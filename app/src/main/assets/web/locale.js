@@ -6,9 +6,9 @@
   try { native = JSON.parse(window.Native?.locale?.() || '{}'); } catch {}
   let choice = native.choice || localStorage.getItem('language') || 'system';
   const deviceLanguage = native.systemLanguage || navigator.language || 'en';
-  const language = () => (choice === 'system' ? deviceLanguage : choice).toLowerCase().startsWith('ko') ? 'ko' : 'en';
+  const language = () => { const code = (choice === 'system' ? deviceLanguage : choice).toLowerCase().split(/[-_]/)[0]; return ['zh','ko'].includes(code) ? code : 'en'; };
   const t = (key, args = {}) => {
-    const value = language() === 'ko' ? key : (catalog[key] ?? key);
+    const value = language() === 'ko' ? key : (language() === 'zh' ? window.MobileCodexChinese?.[key] : null) ?? catalog[key] ?? key;
     return value.replace(/\{([a-zA-Z]+)\}/g, (token, name) => Object.hasOwn(args, name) ? String(args[name]) : token);
   };
   const bindings = [];
@@ -26,6 +26,9 @@
   }
   function apply() {
     document.documentElement.lang = language();
+    const cn = document.querySelector('#language option[value="zh"]');
+    if (cn) cn.textContent = language() === 'en' ? 'Simplified Chinese' : language() === 'ko' ? '중국어 간체' : '简体中文';
+    document.querySelectorAll('option[value="en"]').forEach(o => { if(o.textContent==='English' || o.textContent==='英语') o.textContent=language()==='zh'?'英语':'English'; });
     for (const b of bindings) {
       if (!b.node.isConnected) continue;
       const current = b.attribute ? b.node.getAttribute(b.attribute) : b.node.textContent;
@@ -37,6 +40,6 @@
     }
   }
   window.MobileCodexLocale = {t, language, choice:() => choice, apply,
-    set(value) { choice = ['system','en','ko'].includes(value) ? value : 'system'; localStorage.setItem('language', choice); apply(); }};
+    set(value) { choice = ['system','en','ko','zh'].includes(value) ? value : 'system'; localStorage.setItem('language', choice); apply(); }};
   apply();
 })();
