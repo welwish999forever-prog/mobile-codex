@@ -17,6 +17,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check signing secret before building
+        env:
+          MOBILE_CODEX_SIGNING_JSON: ${{ secrets.WELWISH_SIGNING_JSON }}
+        run: |
+          if [[ -z "$MOBILE_CODEX_SIGNING_JSON" ]]; then
+            echo "::error::Repository Actions secret WELWISH_SIGNING_JSON is missing or empty."
+            exit 1
+          fi
+          python3 tools/sign_ci_apk.py --check-config
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
