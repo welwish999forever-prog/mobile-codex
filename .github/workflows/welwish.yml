@@ -21,6 +21,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK and sdkmanager
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
       - name: Build and test ARM64
         run: |
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
@@ -30,6 +32,10 @@ jobs:
         env:
           MOBILE_CODEX_SIGNING_JSON: ${{ secrets.WELWISH_SIGNING_JSON }}
         run: |
+          if [[ -z "$MOBILE_CODEX_SIGNING_JSON" ]]; then
+            echo "::error::Add WELWISH_SIGNING_JSON to repository Actions secrets, then re-run failed jobs."
+            exit 1
+          fi
           a=app/build/outputs/apk/release/app-release-unsigned.apk
           python3 tools/sign_ci_apk.py --apk "$a" --build-tools "$ANDROID_HOME/build-tools/35.0.0"
           v=$(python3 -c 'import json;print(json.load(open("app/build/outputs/apk/release/output-metadata.json"))["elements"][0]["versionName"])')
