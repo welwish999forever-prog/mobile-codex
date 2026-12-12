@@ -1,0 +1,58 @@
+name: WelWish Code release
+on:
+  push:
+    branches: [welwish-android]
+    paths: ['app/build.gradle', '.github/workflows/welwish.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: welwish-publish
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'welwish999forever-prog/mobile-codex' && github.ref == 'refs/heads/welwish-android'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and test ARM64
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          python3 tools/welwish-prepare.py
+          bash gradlew assembleRelease :app:testReleaseUnitTest --tests '*UpdateCatalogTest' --tests '*AppUpdatesTest' --tests '*LinuxCodexRuntimeTest'
+      - name: Verify and sign
+        env:
+          MOBILE_CODEX_SIGNING_JSON: ${{ secrets.WELWISH_SIGNING_JSON }}
+        run: |
+          a=app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 tools/sign_ci_apk.py --apk "$a" --build-tools "$ANDROID_HOME/build-tools/35.0.0"
+          v=$(python3 -c 'import json;print(json.load(open("app/build/outputs/apk/release/output-metadata.json"))["elements"][0]["versionName"])')
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cp "$a" "welwish-code-$v-arm64.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: welwish
+          path: welwish-code-*-arm64.apk
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: welwish
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -- welwish-code-*-arm64.apk
+          [[ "$#" == 1 && "$1" =~ ^welwish-code-([0-9]+\.[0-9]+\.[0-9]+)-arm64.apk$ ]]
+          v="${BASH_REMATCH[1]}"
+          gh release create "welwish-v$v" "$1" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "WelWish Code $v" --generate-notes

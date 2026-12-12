@@ -1,7 +1,7 @@
 {
-  "applicationId": "dev.mobilecodex.app",
+  "applicationId": "dev.welwish.mobilecodex",
   "minimumSdk": 29,
   "abi": "arm64-v8a",
   "minimumPreviousVersionCode": 67,
-  "signingCertificateSha256": ["f9a8d59abf5ab33b44879ade1b9500c385b2cf03e1cb17f94936eadb85337bd7"]
+  "signingCertificateSha256": ["5ba63a462a15b1a3a6349a80d9f0af395766f6f2f0406a810b29b7658c60adeb"]
 }
