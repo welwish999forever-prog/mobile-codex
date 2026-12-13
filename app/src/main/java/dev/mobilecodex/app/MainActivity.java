@@ -756,9 +756,9 @@ public final class MainActivity extends Activity implements Engine.Ui {
                     runOnUiThread(() -> {
                         try {
                             if (!foreground || isFinishing()) throw new java.io.IOException("Open WelWish Code");
-                            File file=AppStudio.output(this,parameters.getString("id"));
+                            File file=AppStudio.output(MainActivity.this,parameters.getString("id"));
                             if (!file.isFile()) throw new java.io.IOException("Rebuild APK");
-                            Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".updates",file);
+                            Uri uri=androidx.core.content.FileProvider.getUriForFile(MainActivity.this,getPackageName()+".updates",file);
                             String mime="application/vnd.android.package-archive";
                             if (action.equals("studio.share")) {
                                 startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(mime)
