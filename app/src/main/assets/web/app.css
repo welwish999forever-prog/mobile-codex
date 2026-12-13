@@ -1076,3 +1076,10 @@ dialog > .toast { position: sticky; top: 0; bottom: auto; left: auto; z-index: 2
 /* CodePet parity: comment on a specific added or removed line. */
 .diff-note-button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; margin-right: 4px; border: 1px solid currentColor; border-radius: 5px; font: inherit; vertical-align: middle; }
 .diff-note-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+#usage-line {display:block;background:transparent;color:var(--text-2);font-size:var(--fs-xs);max-width:100%;overflow:auto;white-space:nowrap;padding:3px 0;text-align:left;border:0}
+#studio-body {display:grid;gap:12px;padding:4px 4px 24px;overflow:auto;max-height:68dvh}
+#studio-body :is(input:not([type=checkbox]),select,textarea){width:100%;box-sizing:border-box;border:1px solid var(--text-2);border-radius:14px;background:transparent;color:inherit;padding:12px;font:inherit}
+#studio-body small{color:var(--text-2);line-height:1.5;overflow-wrap:anywhere}
+#studio-body .studio-buttons{display:flex;gap:8px;flex-wrap:wrap}
+#studio-body .studio-buttons button{flex:1}

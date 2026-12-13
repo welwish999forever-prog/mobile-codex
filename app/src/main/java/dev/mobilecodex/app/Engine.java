@@ -169,6 +169,7 @@ public final class Engine {
     private final LinuxRuntime linux;
     private final LinuxCodexRuntime linuxCodex;
     private File processRelease;
+    private File mountedSharedStorage;
     private Set<File> mountedProjects = Collections.emptySet();
     private boolean voiceStartup;
     private AgentBridge agentBridge;
@@ -379,6 +380,8 @@ public final class Engine {
         }
         return obj("ready", ready, "busy", busy, "status", t(status), "account", account, "sessionStorage", sessionStore.status(),
             "authState", authState, "authError", t(authError),
+            "keepWorking", context.getSharedPreferences("settings",0).getBoolean("keepWorking",false),
+            "tokenUsage", active == null ? JSONObject.NULL : active.optJSONObject("tokenUsage"),
             "accounts", accountProfiles.list(), "rateLimits", rateLimits, "models", models, "workspace", documents.workspace(), "projects", documents.projects(), "sessions", summaries,
             "threadId", threadId, "turnId", turnId, "live", obj("key", liveKey, "threadId", liveLocal,
                 "model", liveConfiguredModel, "reroutedModel", liveReroutedModel), "proBusy", (pendingConsultation != null && pendingConsultation.localThread.equals(threadId)) || (active != null && active.optJSONObject("proOperation") != null),
@@ -433,7 +436,20 @@ public final class Engine {
         }
         return obj("hasMore", start > 0, "beforeId", beforeId, "total", total);
     }
+    private android.os.PowerManager.WakeLock workLock;
+    private void updateWorkLock() {
+        try {
+            boolean keep = hasRunningTurns() && context.getSharedPreferences("settings",0).getBoolean("keepWorking",false);
+            if (keep && workLock == null) {
+                workLock=context.getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"WelWish:Codex");
+                workLock.setReferenceCounted(false);
+            }
+            if (keep && !workLock.isHeld()) workLock.acquire(60L*60*1000);
+            if (!keep && workLock!=null && workLock.isHeld()) workLock.release();
+        } catch (RuntimeException ignored) { }
+    }
     private void publish() {
+        updateWorkLock();
         if (!suppressStatePublish) {
             // Staged logins/switches are private until their credential transaction commits.
             if (!loginInProgress && addAccountRestoreKey.isBlank()) usageWidgets.codex(accountProfiles.activeKey(), authState, rateLimits);
@@ -1303,6 +1319,18 @@ public final class Engine {
                         reply.complete(obj("ok", true), null);
                     }
                     case "terminal.run" -> reply.complete(runTerminal(args.getString("command")), null);
+                    case "studio.background" -> {
+                        context.getSharedPreferences("settings",0).edit().putBoolean("keepWorking",args.getBoolean("enabled")).apply();
+                        publish(); reply.complete(obj("ok",true),null);
+                    }
+                    case "studio.build" -> {
+                        ensureEngineIdle(); requireScope(args);
+                        String slug=args.getString("slug");
+                        if(!slug.matches("[a-z0-9]{12}")) throw new IOException("Invalid project");
+                        String html=documents.read("ww-apps/"+slug+"/index.html").getString("content");
+                        String id=AppStudio.build(context,documents.key()+"/"+slug,args.getString("name"),html);
+                        reply.complete(obj("id",id),null);
+                    }
                     case "files.list" -> { requireFileScope(args); reply.complete(documents.list(args.optString("path", "")), null); }
                     case "files.search" -> { requireFileScope(args); reply.complete(documents.search(args.getString("query")), null); }
                     case "files.read" -> { requireFileScope(args); reply.complete(documents.read(args.getString("path")), null); }
@@ -1499,7 +1527,7 @@ public final class Engine {
         for (String local : new ArrayList<>(codexInvocations.keySet())) finishCodexInvocation(local, "", "interrupted");
         // The transport is gone before the turn's own completion was observed: keep that ambiguity.
         finishDelegatedTask("uncertain", "runtime_stopped", "", "");
-        runningTurns.clear();
+        runningTurns.clear(); updateWorkLock();
         for (int i = 0; i < sessions.length(); i++) {
             JSONObject value = sessions.optJSONObject(i);
             if (value != null) try { value.put("approvalPending", false); } catch (Exception ignored) {}
@@ -1547,7 +1575,7 @@ public final class Engine {
                 throw new IOException(t("Linux Live에 사용할 공식 Codex CLI가 없습니다. 설치를 확인하거나 Live에 Linux Codex 사용을 꺼 주세요."));
             }
             if (ready && process != null && process.isAlive() && rpc != null && !rpc.isClosed()
-                    && (!Objects.equals(preferred, processRelease) || (processRelease != null && !mountedProjects.contains(projectDirectory())))
+                    && (!Objects.equals(mountedSharedStorage, sharedStorage()) || !Objects.equals(preferred, processRelease) || (processRelease != null && !mountedProjects.contains(projectDirectory())))
                     && !loginInProgress && !hasRunningTurns() && group == null && liveRemote.isBlank()
                     && pendingApproval == null && !hasProOperations()) {
                 stopCodex();
@@ -1592,6 +1620,7 @@ public final class Engine {
             if (retiredProBridgeConfigured(config)) builder.command().addAll(List.of("-c", "mcp_servers.mobile_codex_pro.enabled=false"));
             linux.configureEnvironment(builder.environment());
             File storage = sharedStorage();
+            mountedSharedStorage = storage;
             if (storage != null) builder.environment().put("MC_SHARED_STORAGE", storage.getAbsolutePath());
             builder.environment().put("CODEX_SELF_EXE", binary.getAbsolutePath());
             if (preferred != null) {
@@ -3101,6 +3130,14 @@ public final class Engine {
             String eventThreadId = implicitCurrentThread ? threadId : localIdForCodexThread(remoteEventThreadId);
             JSONObject target = implicitCurrentThread ? active : (eventThreadId.isBlank() ? null : session(eventThreadId));
             boolean currentThread = implicitCurrentThread || eventThreadId.equals(threadId);
+            if (method.equals("thread/tokenUsage/updated")) {
+                JSONObject usage=p.optJSONObject("tokenUsage");
+                if (target!=null && usage!=null && usage.optJSONObject("total")!=null) {
+                    target.put("tokenUsage",usage);
+                    if (currentThread) publish();
+                }
+                return;
+            }
             if (method.equals("item/agentMessage/delta") && target != null) {
                 String id = p.optString("itemId");
                 JSONObject previous = active;
@@ -3166,6 +3203,7 @@ public final class Engine {
                     finishConsultation(pendingConsultation, "cancelled", t("원래 Codex 작업이 종료되어 Pro 문의를 취소했습니다."), null);
                 consultGrants.remove(eventThreadId);
                 if (!eventThreadId.isBlank()) runningTurns.remove(eventThreadId);
+                updateWorkLock();
                 if (target != null) target.put("approvalPending", false);
                 syncCurrentTurn();
                 JSONObject turn = p.optJSONObject("turn");

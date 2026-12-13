@@ -2017,3 +2017,22 @@ test('Access presets ask before full access and lock during work',async()=>{
  w.mobileCodexEvent('state',{...snapshot,busy:true,accessProfile:'folder'});
  assert.ok(radio('full').disabled);
 });
+
+test('App Studio tracks separate apps and hands a scoped offline build to Android',async()=>{
+ const {w,calls,snapshot}=setup({'studio.build':()=>({id:'dev.welwish.p0123456789abcdef'})},{language:'zh'});
+ await tick(); const d=w.document;
+ w.mobileCodexEvent('state',{...snapshot,workspace:{key:'one'},tokenUsage:{total:{totalTokens:789}}});await tick();
+ assert.match(d.getElementById('usage-line').textContent,/789/);
+ const open=async()=>{d.getElementById('show-studio').click();await tick();};
+ await open();
+ const field=s=>d.querySelector('#studio-body '+s);
+ field('input').value='测试';field('textarea').value='计算器';field('button').click();await tick();
+ const path=d.getElementById('prompt').value.match(/ww-apps\/([0-9a-f]{12})\/index.html/);
+ assert.ok(path);await open();field('button:nth-child(2)').click();await tick();
+ assert.equal(calls.find(x=>x.action==='studio.build').args.slug,path[1]);
+ assert.equal(calls.find(x=>x.action==='studio.build').args.workspaceKey,'one');
+ assert.ok(d.getElementById('studio-body').textContent.includes('分享 APK'));
+ d.getElementById('studio-dialog').close();
+ w.mobileCodexEvent('state',{...snapshot,workspace:{key:'two'}});await open();
+ assert.equal(field('select').options.length,1);
+});

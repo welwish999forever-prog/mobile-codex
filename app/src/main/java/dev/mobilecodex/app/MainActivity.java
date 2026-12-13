@@ -752,6 +752,28 @@ public final class MainActivity extends Activity implements Engine.Ui {
                 if (action.equals("updates.download")) { updates.download(args.optString("sha256")); respond(id, updates.snapshot(), null); return; }
                 if (action.equals("updates.cancel")) { updates.cancel(); respond(id, updates.snapshot(), null); return; }
                 if (action.equals("updates.clear")) { updates.clear(); respond(id, updates.snapshot(), null); return; }
+                if (action.equals("studio.install") || action.equals("studio.share")) {
+                    runOnUiThread(() -> {
+                        try {
+                            if (!foreground || isFinishing()) throw new java.io.IOException("Open WelWish Code");
+                            File file=AppStudio.output(this,parameters.getString("id"));
+                            if (!file.isFile()) throw new java.io.IOException("Rebuild APK");
+                            Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".updates",file);
+                            String mime="application/vnd.android.package-archive";
+                            if (action.equals("studio.share")) {
+                                startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType(mime)
+                                    .putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"APK"));
+                            } else if (!getPackageManager().canRequestPackageInstalls()) {
+                                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));
+                                respond(id,obj("retry",true),null);return;
+                            } else {
+                                PhoneUseService.stopControl(); PhoneUseService.closeFloatingForUpdate();
+                                startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                            }
+                            respond(id,obj("ok",true),null);
+                        } catch(Exception e) {respond(id,null,e);}
+                    }); return;
+                }
                 if (action.equals("updates.install")) { runOnUiThread(() -> installUpdate(id, parameters.optString("sha256"))); return; }
                 if (action.equals("characters.list")) { engine.io.execute(() -> { try { respond(id, characterPacks.refresh(), null); } catch (Exception e) { respond(id, null, e); } }); return; }
                 if (action.equals("characters.refresh")) { engine.io.execute(() -> { try { respond(id, characterPacks.refresh(), null); } catch (Exception e) { respond(id, null, e); } }); return; }

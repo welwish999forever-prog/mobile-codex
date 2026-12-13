@@ -39,6 +39,17 @@ jobs:
         run: |
           python3 tools/welwish-prepare.py
           bash gradlew assembleRelease :app:testReleaseUnitTest --tests '*UpdateCatalogTest' --tests '*AppUpdatesTest' --tests '*LinuxCodexRuntimeTest'
+      - name: Test on-device APK generator
+        run: |
+          d=$(mktemp -d)
+          javac -encoding UTF-8 -d "$d" app/src/main/java/dev/mobilecodex/app/OfflinePackage.java tools/CheckStudio.java
+          keytool -genkeypair -alias demo -keystore "$d/demo.p12" -storepass testonly -keyalg RSA -dname CN=Test -validity 30
+          java -cp "$d" dev.mobilecodex.app.CheckStudio shell/build/outputs/apk/release/shell-release-unsigned.apk "$d/demo.p12" "$d/test.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$d/test.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$d/test.apk" > "$d/info"
+          grep 'dev.welwish.p1234567890abcdef' "$d/info"
+          grep 'dev.welwish.shell.OfflineActivity' "$d/info"
+          grep '示例程序' "$d/info"
       - name: Verify and sign
         env:
           MOBILE_CODEX_SIGNING_JSON: ${{ secrets.WELWISH_SIGNING_JSON }}

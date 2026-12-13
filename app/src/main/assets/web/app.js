@@ -2240,8 +2240,75 @@
     const ring = node('span', null, 'quota-ring'); ring.style.setProperty('--remaining', String(remaining)); ring.setAttribute('role','img'); ring.setAttribute('aria-label', label);
     ring.append(node('span', large ? Math.round(remaining) + '%' : '')); return ring;
   }
+  function openStudio() {
+    closeToolMenu();sidebar(false);
+    const workspaceKey=state.workspace?.key||'', storageKey='studio:v1:'+workspaceKey;
+    const body=$('studio-body');body.replaceChildren();
+    $('studio-title').textContent=ww('应用工坊','App Studio');
+    $('studio-dialog').querySelector('[data-close]').setAttribute('aria-label',ww('关闭','Close'));
+    const list=JSON.parse(localStorage.getItem(storageKey)||'[]');
+    const selector=node('select'),name=node('input'),idea=node('textarea'),note=node('small'),output=node('div',null,'studio-buttons');
+    const save=()=>localStorage.setItem(storageKey,JSON.stringify(list));
+    selector.add(new Option(ww('＋ 新建应用','＋ New app'),''));
+    for(const p of list)selector.add(new Option(p.name,p.slug));
+    selector.value=localStorage.getItem(storageKey+':last')||'';
+    name.maxLength=32;name.placeholder=ww('应用名称','App name');idea.rows=3;idea.placeholder=ww('描述功能，例如做一个可保存记录的化工单位换算器','Describe your app or changes');
+    const selected=()=>list.find(p=>p.slug===selector.value);
+    const check=()=>{
+      if((state.workspace?.key||'')!==workspaceKey)throw Error(ww('项目已切换，请重新打开工坊','Workspace changed. Reopen Studio.'));
+      if(projectWorkBusy())throw Error(ww('请等待任务完成','Wait for the task to finish'));
+    };
+    const load=()=>{
+      const p=selected();name.value=p?.name||'';idea.value=p?.idea||'';output.replaceChildren();
+      note.textContent=p?'ww-apps/'+p.slug+'/index.html':ww('创建后会分配独立目录和包名。','Each app gets its own directory and package ID.');
+      localStorage.setItem(storageKey+':last',selector.value);
+      if(p?.id)output.append(button(ww('安装','Install'),async()=>{
+        const res=await call('studio.install',{id:p.id});if(res.retry)note.textContent=ww('授权后请再次点击安装','Tap Install again after granting permission');
+      }),button(ww('分享 APK','Share APK'),()=>call('studio.share',{id:p.id})));
+    };
+    selector.onchange=load;
+    const actions=node('div',null,'studio-buttons');
+    actions.append(button(ww('生成开发指令','Prepare request'),()=>{
+      check();
+      if(!name.value.trim()||!idea.value.trim())throw Error(ww('请输入名称和需求','Enter a name and requirements'));
+      if($('prompt').value.trim())throw Error(ww('请先处理聊天框中的草稿','Finish your existing chat draft first'));
+      let p=selected();
+      if(!p){
+        const slug=Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,'0')).join('');
+        p={slug};list.push(p);selector.add(new Option(name.value,slug));selector.value=slug;
+      }
+      p.name=name.value.trim();p.idea=idea.value;delete p.id;save();load();
+      const path='ww-apps/'+p.slug+'/index.html';
+      $('prompt').value=ww('请直接创建或更新当前项目的 '+path+'，应用名为「'+p.name+'」。先读取已有文件，保留原有数据。输出单文件离线安卓网页应用，所有 CSS 和 JS 内联，适配手机触屏和视口，用 localStorage 存储数据，不使用外部依赖。验证后告诉我回应用工坊打包。需求：',
+        'Create or update '+path+' in the current project for '+p.name+'. Read existing code first. Make a self-contained offline mobile HTML app with inline CSS and JS, viewport, touch controls and localStorage. Verify and return me to App Studio for packaging. Requirements: ')+p.idea;
+      $('prompt').dispatchEvent(new Event('input'));close('studio-dialog');$('prompt').focus();
+    },'primary-button'),button(ww('打包 APK','Build APK'),async()=>{
+      check();const p=selected();if(!p)throw Error(ww('请先生成指令并发送给 Codex','Send a prepared request to Codex first'));
+      const label=name.value.trim()||p.name;
+      note.textContent=ww('正在本地打包…','Building locally…');output.replaceChildren();
+      try{
+        const result=await call('studio.build',{workspaceKey,slug:p.slug,name:label});
+        p.id=result.id;p.name=label;save();
+        if(p===selected()){selector.selectedOptions[0].textContent=label;load();note.textContent=ww('打包成功 · ','Built · ')+p.id;}
+      }catch(e){note.textContent=ww('未能打包，请确认源码已生成且小于 1 MB。','Check that the HTML exists and is under 1 MB. ')+e.message;}
+    }));
+    const keep=node('label'),cb=node('input');cb.type='checkbox';cb.checked=!!state.keepWorking;
+    cb.onchange=async()=>{try{await call('studio.background',{enabled:cb.checked});}catch(e){cb.checked=!cb.checked;toast(e.message);}};
+    keep.append(cb,ww(' 后台任务保持 CPU 唤醒（耗电增加）',' Keep CPU awake during tasks (uses battery)'));
+    body.append(node('small',(state.workspace?.name||ww('默认工作区','Default workspace'))+ww(' · 生成指令后在聊天中发送，完成后回到这里打包。仅支持离线单页应用。',' · Send the request in chat, then return to build. Offline single-page apps only.')),selector,name,idea,actions,note,output,keep,
+      node('small',ww('签名密钥保存在本机，卸载工坊或清除数据后无法用原签名更新。','Signing keys stay on this device. Uninstalling WelWish Code or clearing data loses update continuity.')));
+    load();show('studio-dialog');
+  }
+  on('show-studio',openStudio);
+  on('usage-line',()=>{
+    const u=state.tokenUsage?.total||{};
+    toast(ww('输入 ','Input ')+(u.inputTokens??'—')+ww(' · 输出 ',' · Output ')+(u.outputTokens??'—')+ww(' · 缓存输入 ',' · Cached input ')+(u.cachedInputTokens??'—'));
+  });
   function renderQuota() {
     const logged = C.isLoggedIn(state.account), rows = usageRows(state.rateLimits), row = rows[0];
+    $('studio-label').textContent=ww('应用工坊 · 打包 APK','App Studio · Build APK');
+    const tokens=state.tokenUsage?.total?.totalTokens;
+    $('usage-line').textContent=[ww('本对话 ','Chat ')+(Number.isFinite(tokens)?tokens.toLocaleString():'—')+' Tokens', ...rows.slice(0,2).map(x=>x.duration+ww('剩余 ',' left ')+Math.round(x.remaining)+'%')].join(' · ');
     const ring = $('quota-ring'), value = $('quota-ring-value'), percent = $('quota-percent'), caption = $('quota-caption');
     if (!logged) {
       // Saved display metadata is not authentication. Only signed_out invites login.
