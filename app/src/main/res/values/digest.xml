@@ -1,0 +1,15 @@
+<resources>
+    <string name="digest_name">WelWish · Daily digest</string>
+    <string name="digest_setup">Set up</string>
+    <string name="digest_start">Tap to configure</string>
+    <string name="digest_open">Open</string>
+    <string name="digest_wait">Waiting for a matching ChatGPT notification</string>
+    <string name="digest_off">Notification access is off</string>
+    <string name="digest_keyword">Notification keyword</string>
+    <string name="digest_url">ChatGPT page URL</string>
+    <string name="digest_save">Save</string>
+    <string name="digest_access">Notification access</string>
+    <string name="digest_privacy">Android grants broad notification access. Only matching ChatGPT previews are saved locally. Removing the last widget clears them.</string>
+    <string name="digest_default">Report</string>
+    <string name="digest_invalid">Invalid keyword or ChatGPT URL</string>
+</resources>
