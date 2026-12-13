@@ -94,3 +94,10 @@ tasks.register('prepareOfflineShell', Sync) {
     doLast { if (!new File(destinationDir, 'offline.bin').exists()) throw new GradleException('Missing offline template') }
 }
 tasks.named('preBuild').configure { dependsOn 'prepareOfflineShell' }
+
+tasks.withType(Test).configureEach {
+    testLogging { exceptionFormat = 'full' }
+    if (System.getenv('GITHUB_ACTIONS') == 'true') {
+        systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+    }
+}

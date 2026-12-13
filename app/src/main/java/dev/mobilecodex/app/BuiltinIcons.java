@@ -58,15 +58,16 @@ final class BuiltinIcons {
         if(cached!=null)return new ByteArrayInputStream(cached);
         String asset=gpt?"gpt/live.png":folder+"/01.webp";
         try(InputStream in=assets.open("web/agent-art/"+asset)){
-            android.graphics.BitmapRegionDecoder reader=android.graphics.BitmapRegionDecoder.newInstance(in,false);
-            if(reader==null)throw new IOException("Avatar unavailable");
+            android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();
+            opts.inSampleSize=gpt?2:1;
+            android.graphics.Bitmap sheet=android.graphics.BitmapFactory.decodeStream(in,null,opts);
+            if(sheet==null)throw new IOException("Avatar unavailable");
             try {
-                int x=(frame%6)*512,y=(frame/6)*512;
-                android.graphics.Rect region=gpt?new android.graphics.Rect(x+10,y+18,x+502,y+510)
-                    :new android.graphics.Rect(0,reader.getHeight()*32/100,reader.getWidth(),reader.getHeight());
-                android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();
-                opts.inSampleSize=gpt?2:1;
-                android.graphics.Bitmap icon=reader.decodeRegion(region,opts);
+                int x=(frame%6)*256,y=(frame/6)*256;
+                int top=sheet.getHeight()*32/100;
+                android.graphics.Bitmap icon=gpt
+                    ? android.graphics.Bitmap.createBitmap(sheet,x+5,y+9,246,246)
+                    : android.graphics.Bitmap.createBitmap(sheet,0,top,sheet.getWidth(),sheet.getHeight()-top);
                 if(icon==null)throw new IOException("Avatar unavailable");
                 try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
                     if(!icon.compress(webp?android.graphics.Bitmap.CompressFormat.WEBP:android.graphics.Bitmap.CompressFormat.PNG,100,out))
@@ -74,7 +75,7 @@ final class BuiltinIcons {
                     cached=out.toByteArray(); portraits.put(key,cached);
                     return new ByteArrayInputStream(cached);
                 }finally{icon.recycle();}
-            }finally{reader.recycle();}
+            }finally{sheet.recycle();}
         }
     }
     static InputStream openArt(AssetManager assets, String name) throws IOException {
