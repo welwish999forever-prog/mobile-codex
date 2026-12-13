@@ -49,7 +49,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$d/test.apk" > "$d/info"
           grep 'dev.welwish.p1234567890abcdef' "$d/info"
           grep 'dev.welwish.shell.OfflineActivity' "$d/info"
-          grep '示例程序' "$d/info"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$d/test.apk" AndroidManifest.xml > "$d/manifest"
+          grep "示例程序" "$d/manifest"
       - name: Verify and sign
         env:
           MOBILE_CODEX_SIGNING_JSON: ${{ secrets.WELWISH_SIGNING_JSON }}
