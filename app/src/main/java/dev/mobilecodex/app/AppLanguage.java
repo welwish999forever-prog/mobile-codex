@@ -27,16 +27,17 @@ final class AppLanguage {
         } catch (Exception failure) { android.util.Log.e("AppLanguage", "Unable to load bundled translations", failure); }
         return Map.of();
     }
-    static String choice(Context context) { return context.getSharedPreferences("appearance", 0).getString("language", "system"); }
+    static String choice(Context context) { String v = context.getSharedPreferences("appearance", 0).getString("language", "system"); return "ko".equals(v) ? "system" : v; }
     static Locale locale(Context context) {
         String choice = choice(context);
-        return choice.equals("system") ? context.getResources().getConfiguration().getLocales().get(0) : Locale.forLanguageTag(choice);
+        Locale requested = choice.equals("system") ? context.getResources().getConfiguration().getLocales().get(0) : Locale.forLanguageTag(choice);
+        return requested.getLanguage().equals("zh") ? Locale.SIMPLIFIED_CHINESE : Locale.ENGLISH;
     }
-    static void configure(Context context) { Texts.configure(locale(context).getLanguage().equals("ko"), locale(context).getLanguage().equals("zh") ? chinese : english); }
+    static void configure(Context context) { Texts.configure(false, locale(context).getLanguage().equals("zh") ? chinese : english); }
     static JSONObject snapshot(Context context) { return obj("choice", choice(context), "systemLanguage", context.getResources().getConfiguration().getLocales().get(0).toLanguageTag()); }
     @android.annotation.SuppressLint("ApplySharedPref")
     static void set(Context context, String value) throws java.io.IOException {
-        if (!Set.of("system", "en", "ko", "zh").contains(value)) throw new IllegalArgumentException("Unsupported language");
+        if (!Set.of("system", "en", "zh").contains(value)) throw new IllegalArgumentException("Unsupported language");
         if (!context.getSharedPreferences("appearance", 0).edit().putString("language", value).commit()) throw new java.io.IOException("Unable to save language setting");
         configure(context);
         UsageWidgetProvider.updateAll(context);

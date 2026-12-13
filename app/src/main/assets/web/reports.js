@@ -81,5 +81,9 @@
   $('report-login-open').addEventListener('click', open);
   $('report-error-open').addEventListener('click', open);
   $('report-result').addEventListener('click', () => call('ui.externalBrowser', {url:$('report-result').dataset.url}).catch(() => status(t('링크를 열지 못했습니다. 다시 시도해 주세요.'))));
-  return {open, send, cancel, available, refresh, isSending:() => sending};
+  function localize(statusLabel) {
+    controls();
+    status(statusLabel($('report-status').textContent));
+  }
+  return {open, send, cancel, available, refresh, localize, isSending:() => sending};
 });

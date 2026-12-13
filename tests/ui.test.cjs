@@ -32,7 +32,7 @@ function setup(overrides = {}, options = {}) {
   w.Native.locale = () => JSON.stringify({choice:options.language || 'ko',systemLanguage:options.systemLanguage || 'ko'});
   w.Native.textSize = () => JSON.stringify({percent:options.textSize ?? 100});
   w.eval(fs.readFileSync(root+'translations.js','utf8')); w.eval(fs.readFileSync(root+'locale.js','utf8'));
-  w.eval(fs.readFileSync(root+'ui-core.js','utf8')); w.eval(fs.readFileSync(root+'app.js','utf8'));
+  w.eval(fs.readFileSync(root+'ui-core.js','utf8')); if (options.withReports) w.eval(fs.readFileSync(root+'reports.js','utf8')); w.eval(fs.readFileSync(root+'app.js','utf8'));
   return {w,calls,responses,snapshot,frames};
 }
 test('a Codex widget opens usage settings and keeps the existing chat draft',async()=>{
@@ -1535,8 +1535,8 @@ test('language switch preserves drafts, model content and editor values',async()
  assert.match(d.getElementById('messages').textContent,/설정 파일 보내기/);assert.match(d.getElementById('messages').textContent,/Copy/);
  assert.match(d.querySelector('[data-prompt]').dataset.prompt,/Look through/);
  assert.equal(calls.filter(x=>['runtime.stop','runtime.start'].includes(x.action)).length,0);
- d.getElementById('language').value='ko';d.getElementById('language').dispatchEvent(new w.Event('change'));await tick();await tick();
- assert.equal(d.getElementById('prompt').value,'기존 초안');assert.match(d.getElementById('settings').textContent,/설정/);
+ d.getElementById('language').value='zh';d.getElementById('language').dispatchEvent(new w.Event('change'));await tick();await tick();
+ assert.equal(d.getElementById('prompt').value,'기존 초안');assert.match(d.getElementById('settings').textContent,/设置/);
 });
 test('system locale defaults to English outside Korean and catalog copies match',async()=>{
  const {w}=setup({}, {language:'system',systemLanguage:'ja-JP'});await tick();
@@ -1969,4 +1969,28 @@ test('new-chat model defaults are independent of existing session settings',asyn
  assert.equal(d.getElementById('model').value,'new');assert.equal(d.getElementById('effort').value,'high');
  w.mobileCodexEvent('state',{...snapshot,threadId:'old-chat',models,sessionModel:'old',sessionEffort:'low',providerDefaults:defaults});
  assert.equal(d.getElementById('model').value,'old');assert.equal(d.getElementById('effort').value,'low');
+});
+
+test('Chinese and English relabel live controls without changing their values',async()=>{
+ const {w}=setup({'characters.list':()=>({packs:[{id:'builtin', valid:true}]})},{language:'en',textSize:115,withReports:true}); await tick();
+ const d=w.document, by=id=>d.getElementById(id);
+ assert.deepEqual(Array.from(by('language').options,o=>o.value),['system','zh','en']);
+ for(const lang of ['zh','en','zh']){
+   const cn=lang==='zh';
+   by('language').value=lang;by('language').dispatchEvent(new w.Event('change'));await tick();await tick();
+   assert.equal(by('report-send').textContent,cn?'公开提交到 GitHub':'Send to public GitHub');
+   assert.equal(by('text-size').value,'115');
+   assert.equal(by('text-size').options[0].textContent,'75%');
+   assert.equal(by('text-size').querySelector('[value="100"]').textContent,cn?'默认 · 100%':'Default · 100%');
+   for(const [id,ch,eng] of [['notifications-toggle','任务通知','Task notifications'],['notification-vibration-toggle','通知振动','Notification vibration']]){
+     assert.equal(by(id).closest('.settings-row').querySelector('strong').textContent,cn?ch:eng);
+     assert.equal(d.querySelectorAll('#'+id).length,1);
+   }
+   assert.equal(by('character-pack-refresh').textContent,cn?'刷新':'Refresh');
+   assert.equal(by('character-pack-folder').textContent,cn?'内置角色':'Built-in characters');
+   assert.ok(by('character-pack-list').textContent.includes(cn?'25 个表情':'25 emotes'));
+   assert.equal(by('character-pack-folder-button').textContent,cn?'选择文件夹':'Choose folder');
+   assert.equal(by('editor-title').textContent,cn?'文件':'Files');
+ }
+ assert.deepEqual(JSON.parse(JSON.stringify(w.MobileCodexChinese)),JSON.parse(fs.readFileSync('app/src/main/assets/translations-zh.json','utf8')));
 });

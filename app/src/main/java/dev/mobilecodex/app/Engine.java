@@ -623,10 +623,10 @@ public final class Engine {
         String key = args.getString("key"), sdp = args.optString("sdp");
         boolean deviceSpeech = args.optBoolean("deviceSpeech");
         String language = args.optString("language", "auto");
-        if (!Set.of("auto", "ko", "en").contains(language)) throw new IOException(t("지원하지 않는 언어 설정입니다."));
+        if (!Set.of("auto", "zh", "en").contains(language)) throw new IOException(t("지원하지 않는 언어 설정입니다."));
         String effectiveLanguage = language.equals("auto") ? AppLanguage.locale(context).getLanguage() : language;
         String replyLanguage = switch (effectiveLanguage) {
-            case "ko" -> " Respond in Korean unless the user asks to switch languages.";
+            case "zh" -> " Respond in Simplified Chinese unless the user asks to switch languages.";
             case "en" -> " Respond in English unless the user asks to switch languages.";
             default -> "";
         };
@@ -689,7 +689,7 @@ public final class Engine {
         String instructions = "You are the voice interface for this Codex conversation. Delegate requested file and coding work to Codex. Existing permissions and approvals apply. Do not treat ordinary speech interruption as cancelling work.";
         boolean clientReadsResults = processRelease != null;
         if (clientReadsResults) instructions += " For any request requiring a tool or device information, delegate it to Codex. Do not guess results or announce success, refusal, or failure yourself. Wait for the client to supply the completed task result for you to read aloud. Read that result faithfully, including exact values.";
-        if (language.equals("ko")) instructions += " Speak Korean unless the user requests another language.";
+        if (language.equals("zh")) instructions += " Speak Mandarin Chinese unless the user requests another language.";
         else if (language.equals("en")) instructions += " Speak English unless the user requests another language.";
         JSONObject request = obj("threadId", liveRemote, "version", "v3", "outputModality", "audio", "voice", voice,
             "transport", obj("type", "webrtc", "sdp", sdp), "clientManagedHandoffs", clientReadsResults,

@@ -39,7 +39,7 @@ final class DeviceLiveSpeech implements AutoCloseable {
         this.listener = listener;
         Locale preferred = AppLanguage.locale(context);
         locale = switch (language) {
-            case "ko" -> Locale.KOREAN;
+            case "zh" -> Locale.SIMPLIFIED_CHINESE;
             case "en" -> "en".equals(preferred.getLanguage()) ? preferred : Locale.ENGLISH;
             default -> preferred;
         };

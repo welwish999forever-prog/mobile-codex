@@ -73,6 +73,37 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { target.hidden = true; }, 5500);
   }
 
+  function refreshLocalizedControls() {
+    const row = $('text-size').closest('.text-size-row');
+    row.querySelector('strong').textContent = t('글자 크기');
+    row.querySelector('small').textContent = t('폰과 태블릿의 앱 화면에 적용됩니다.');
+    $('text-size').setAttribute('aria-label', t('글자 크기'));
+    for (const option of $('text-size').options)
+      option.textContent = option.value === '100' ? t('기본 · 100%') : option.value + '%';
+    for (const [id,title,description] of [
+      ['notifications-toggle','작업 알림','답변 완료와 승인 요청을 Android 상단 알림으로 알려줍니다.'],
+      ['notification-vibration-toggle','알림 진동','작업 알림이 도착할 때 진동합니다.'],
+      ['notification-settings-button','Android 알림 권한','시스템 권한이 꺼져 있으면 상단 알림을 받을 수 없습니다.']
+    ]) {
+      const group = $(id)?.closest('.settings-row');
+      if (!group) continue;
+      group.querySelector('strong').textContent = t(title);
+      group.querySelector('small').textContent = t(description);
+      if ($(id).tagName === 'INPUT') $(id).setAttribute('aria-label', t(title));
+      else $(id).textContent = t('Android 알림 설정');
+    }
+    ensureCharacterPackUi();
+    if ($('character-pack-card')) {
+      $('character-pack-card').querySelector('.settings-row strong').textContent = t('캐릭터 팩');
+      $('character-pack-refresh').textContent = t('새로고침');
+      $('character-pack-refresh').setAttribute('aria-label', t('캐릭터 팩 새로고침'));
+      $('character-pack-folder-button').textContent = t('폴더 선택');
+      $('character-pack-change').textContent = t('폴더 변경');
+      renderCharacterPacks();
+    }
+    if (!openedFile) $('editor-title').textContent = t('파일');
+    if ($('linux-install')) $('linux-install').textContent = t('설치');
+  }
   function ensureNotificationSettings() {
     const toggle = $('chat-icons-toggle')?.closest('.settings-row');
     if (!toggle) return;
@@ -741,7 +772,7 @@
     if (value.versionName) { $('update-current').textContent = t('현재 ') + value.versionName + t(' · 빌드 ') + value.versionCode; $('app-version').textContent = value.versionName; }
     if (!updateSourceDirty) { if (value.repository) $('update-repository').value = value.repository; if (typeof value.prereleases === 'boolean') $('update-prereleases').checked = value.prereleases; }
     $('update-repository').disabled = busy; $('update-prereleases').disabled = busy; $('update-check').disabled = busy;
-    $('update-status').textContent = value.message || t('공식 업데이트는 앱을 열 때 확인합니다.');
+    $('update-status').textContent = L.statusLabel(value.message) || t('공식 업데이트는 앱을 열 때 확인합니다.');
     $('update-cancel').hidden = !value.canCancel; $('update-cancel').disabled = updateRequestPending;
     $('update-progress').hidden = !['downloading','verifying'].includes(value.status);
     const percent = release?.size ? Math.max(0, Math.min(100, 100 * (value.received || 0) / release.size)) : 0;
@@ -1764,7 +1795,7 @@
     const folderReady = workspaceFilesAvailable();
     $('folder-step').textContent = folderReady ? '✓' : '2'; $('folder-step').classList.toggle('done', folderReady);
     renderQuota(); renderAccounts(); renderResetCredits(resetCredits);
-    $('settings-status').textContent = state.status; $('settings-indicator').textContent = state.ready ? t('연결됨') : t('연결 안 됨'); $('settings-indicator').classList.toggle('online', !!state.ready);
+    $('settings-status').textContent = L.statusLabel(state.status); $('settings-indicator').textContent = state.ready ? t('연결됨') : t('연결 안 됨'); $('settings-indicator').classList.toggle('online', !!state.ready);
     const pendingDeletes = Number(state.pendingDeletionCount) || 0;
     $('pending-deletions').hidden = pendingDeletes === 0;
     $('pending-deletions').textContent = pendingDeletes ? t('원본 삭제 대기 {count}건. 아래 ‘Codex 시작 / 다시 연결’을 누르면 다시 시도합니다.', {count:pendingDeletes}) : '';
@@ -2153,7 +2184,7 @@
     const date = new Date(value * 1000); if (!Number.isFinite(date.getTime())) return '';
     const options = {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'};
     if (date.getFullYear() !== new Date().getFullYear()) options.year = 'numeric';
-    return date.toLocaleString(L.language() === 'ko' ? 'ko-KR' : ww('zh-CN','en-US'), options);
+    return date.toLocaleString(L.language()==='ko' ? 'ko-KR' : ww('zh-CN','en-US'), options);
   }
   function usageDuration(value) {
     if (value === 10080) return t('주간 한도');
@@ -2925,10 +2956,8 @@
     saveDraft(); saveOptions(); L.set(choice); window.dispatchEvent(new Event('welwish-language'));
     for (const [buttonId, , collapseLabel, expandLabel] of sidebarSections) labelSidebarSection($(buttonId), collapseLabel, expandLabel);
     agentUi?.localize();
-    const sizeRow = $('text-size').closest('.text-size-row');
-    sizeRow.querySelector('strong').textContent = t('글자 크기');
-    sizeRow.querySelector('small').textContent = t('폰과 태블릿의 앱 화면에 적용됩니다.');
-    $('text-size').setAttribute('aria-label', t('글자 크기')); $('text-size').options[0].textContent = t('기본 · 100%');
+    refreshLocalizedControls();
+    reportsUi?.localize?.(L.statusLabel);
     modelKey = ''; render(await call('state')); renderDraftContext(); drawDictation(dictationState); await loadUpdates();
     if (!$('file-panel').hidden) await listFiles();
     if ($('tools-dialog').open) await loadTools(false);

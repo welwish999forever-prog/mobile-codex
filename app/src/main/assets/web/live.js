@@ -68,7 +68,7 @@
     const $ = id => document.getElementById(id);
     let current = null, voices = [], loading = false, settings = false;
     let dismissedKey = '', restoringKey = '';
-    let voice = localStorage.getItem('live-voice') || '', language = localStorage.getItem('live-language') || 'auto';
+    let voice = localStorage.getItem('live-voice') || '', language = ['en','zh'].includes(localStorage.getItem('live-language')) ? localStorage.getItem('live-language') : 'auto';
     let deviceSpeech = localStorage.getItem('live-device-speech') === 'true';
     const active = () => !!current;
     const status = text => { $('live-status').textContent = t(text); };
@@ -143,7 +143,7 @@
         })];
       }));
       syncVoiceChoice();
-      $('live-language').value = ['auto','ko','en'].includes(language) ? language : 'auto';
+      $('live-language').value = ['auto','zh','en'].includes(language) ? language : 'auto';
     }
     function release(session) {
       cancelAnimationFrame(session.frame);
