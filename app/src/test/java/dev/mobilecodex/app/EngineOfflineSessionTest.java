@@ -76,6 +76,21 @@ public class EngineOfflineSessionTest {
         assertEquals(3, reads.get());
         engine.io.shutdownNow();
     }
+    @Test public void accessPresetsChangeSandboxAndApprovalTogether() throws Exception {
+        Engine engine = new Engine(context);
+        Method method = Engine.class.getDeclaredMethod("threadStartParams", String.class);
+        method.setAccessible(true);
+        try {
+            for (String level : new String[]{"smart", "full", "folder"}) {
+                handle(engine, "access.set", obj("mode", level));
+                JSONObject params = (JSONObject) method.invoke(engine, "");
+                assertEquals(level.equals("full") ? "danger-full-access" : "workspace-write", params.getString("sandbox"));
+                assertEquals(level.equals("smart") ? "on-request" : "never", params.getString("approvalPolicy"));
+                assertEquals("user", params.getString("approvalsReviewer"));
+                assertEquals(level, handle(engine, "state", obj()).getString("accessProfile"));
+            }
+        } finally { engine.io.shutdownNow(); }
+    }
     @Test public void approvalReviewModesStaySeparateFromFileAccess() throws Exception {
         Engine engine = new Engine(context);
         Method method = Engine.class.getDeclaredMethod("threadStartParams", String.class); method.setAccessible(true);

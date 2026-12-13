@@ -11,9 +11,8 @@ android {
         applicationId 'dev.welwish.mobilecodex'
         minSdk 29
         targetSdk 35
-        // WelWish Code 0.5.5 language corrections
-        versionCode 90
-        versionName '0.5.5'
+        versionCode 91
+        versionName '0.5.6'
         buildConfigField 'String', 'SOURCE_SHA', '"' + ((System.getenv('GITHUB_SHA') ?: 'local').take(12)) + '"'
         buildConfigField 'String', 'REPORT_RELAY_URL', '"https://mobile-codex-diagnostic-relay.vercel.app"'
         ndk { abiFilters 'arm64-v8a' }

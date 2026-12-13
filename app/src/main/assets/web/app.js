@@ -485,6 +485,7 @@
     $('composer-options').title = model + ' · ' + effort;
     $('approval-mode').title = t('Codex 승인 방식') + ': ' + approval;
     $('approval-mode').setAttribute('aria-label', t('Codex 승인 방식'));
+    renderAccess(projectWorkBusy());
     $('permission-help').textContent = state.busy ? t('작업이 끝나면 권한을 변경할 수 있습니다.') : ({'read-only':t('파일을 읽고 검토합니다.'), 'workspace-write':t('선택한 프로젝트의 파일을 수정할 수 있습니다.'), 'danger-full-access':t('앱에 허용된 기기 파일과 명령에 접근할 수 있습니다.')}[$('permissions').value] || '');
     const current = state.models.find(m => (m.model || m.id) === $('model').value) || state.models.find(m => m.isDefault);
     $('model-help').textContent = current?.description || (current ? t('연결된 계정에서 사용할 수 있는 모델입니다.') : t('모델 목록을 새로고침해 주세요.'));
@@ -544,7 +545,41 @@
       status.textContent = t('모델 목록을 갱신하지 못했습니다. 이전 목록을 표시합니다.');
     });
   }
+  let changingAccess = false;
+  function renderAccess(disabled) {
+    const box = $('access-levels');
+    box.querySelector('legend').textContent = ww('Codex 工作权限 · 所有对话','Codex access · all chats');
+    const choices = [
+      ['folder',ww('仅限当前文件夹','Current folder only'),ww('仅允许项目内写入，拒绝提权。','Project writes only. Escalation is denied.')],
+      ['smart',ww('智能询问','Ask when needed'),ww('项目内正常编辑，越界写入或联网命令需向你申请。','Edit the project. Ask for outside writes or network commands.')],
+      ['full',ww('完全授权','Full access'),ww('可读写系统已授权的文件，命令无需逐次批准。','Commands can modify accessible files without approval.')]
+    ];
+    for (const [id,title,help] of choices) {
+      let r = box.querySelector('[value="'+id+'"]');
+      if (!r) {
+        const label=node('label'), copy=node('span');
+        r=document.createElement('input');r.type='radio';r.name='access-level';r.value=id;
+        copy.append(node('strong'),node('small'));label.append(r,copy);box.append(label);
+        r.addEventListener('change',async()=>{
+          if(changingAccess || !r.checked)return;
+          if(id==='full' && !confirm(ww('完全授权对所有对话生效，命令可直接修改或删除已授权文件。确定继续？','Commands in all chats can change or delete accessible files without asking. Continue?'))){renderAccess(false);return;}
+          changingAccess=true;syncPermissionControls(state.permissions,true);syncApprovalControl(true);
+          try {
+            await call('access.set',{mode:id});
+            state.accessProfile=id;state.permissions=id==='full'?'danger-full-access':'workspace-write';state.approvalMode=id==='full'?'allow-all':'ask';
+          } catch(error){toast(error.message);}
+          finally {changingAccess=false;syncPermissionControls(state.permissions,projectWorkBusy());syncApprovalControl(projectWorkBusy());optionsSummary();}
+        });
+      }
+      r.disabled=disabled||changingAccess;r.checked=state.accessProfile===id;
+      r.nextElementSibling.firstChild.textContent=title;r.nextElementSibling.lastChild.textContent=help;
+    }
+    $('access-storage').textContent=state.allFilesAccess?ww('管理安卓文件权限','Manage Android file access'):ww('跨文件夹操作需先允许设备文件访问','Allow device file access for other folders');
+    $('access-custom').querySelector('summary').textContent=state.accessProfile && state.accessProfile!=='custom'?ww('自定义权限（覆盖上方选项）','Custom controls (override preset)'):ww('当前使用自定义权限','Using custom permissions');
+  }
   function syncPermissionControls(mode, disabled = !!state.busy) {
+    disabled ||= changingAccess;
+    renderAccess(disabled);
     const value = ['read-only','workspace-write','danger-full-access'].includes(mode) ? mode : 'workspace-write';
     $('permissions').value = value; $('permissions').disabled = disabled;
     document.querySelectorAll('input[name="permission"]').forEach(r => { r.checked = r.value === value; r.disabled = disabled; });
@@ -555,14 +590,14 @@
   async function setApprovalMode(mode) {
     const previous = state.approvalMode || 'auto-review';
     $('approval-mode').disabled = true;
-    try { await call('approvals.set', {mode}); state.approvalMode = mode; }
+    try { await call('approvals.set', {mode}); state.accessProfile='custom';renderAccess(false); state.approvalMode = mode; }
     catch (error) { $('approval-mode').value = previous; throw error; }
     finally { $('approval-mode').value = state.approvalMode || previous; $('approval-mode').disabled = !!state.busy; optionsSummary(); }
   }
   async function setPermissionMode(mode) {
     const previous = state.permissions || 'workspace-write';
     syncPermissionControls(mode, true); optionsSummary();
-    try { await call('permissions.set', {mode}); state.permissions = mode; }
+    try { await call('permissions.set', {mode}); state.accessProfile='custom'; state.permissions = mode; }
     catch (error) { syncPermissionControls(previous, !!state.busy); throw error; }
     finally { syncPermissionControls(state.permissions, !!state.busy); optionsSummary(); }
   }
@@ -2988,6 +3023,7 @@
   });
   on('widget-enabled',async()=>{const enabled=$('widget-enabled').checked;try{await call('settings.widgets.set',{enabled});}catch(error){$('widget-enabled').checked=state.widgetsEnabled!==false;throw error;}},'change');
   $('settings-dialog').addEventListener('cancel', event => { event.preventDefault(); dismiss('settings-dialog'); });
+  on('access-storage', () => call('ui.storageAccess'));
   on('storage-access', () => call('ui.storageAccess')); on('theme', setTheme, 'change');
   on('devtools-check', checkDevtools);
   on('floating-chat', () => call('ui.floatingChat')); on('phone-settings', () => call('ui.phoneSettings')); on('phone-enable', enablePhone);

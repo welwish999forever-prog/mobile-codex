@@ -118,7 +118,7 @@ public final class Engine {
         }
     }
     private String toolRequestThread = "";
-    private String permissionMode, approvalMode;
+    private String permissionMode, approvalMode, accessProfile;
     private boolean chatIconsEnabled = true;
     private final Map<String, PendingRequest> requests = new LinkedHashMap<>();
     private final TerminalSession terminal = new TerminalSession((name, data) -> {
@@ -265,6 +265,7 @@ public final class Engine {
         this.context = context;
         usageWidgets = new UsageWidgetStore(context);
         permissionMode = context.getSharedPreferences("settings", 0).getString("permissions", "workspace-write");
+        accessProfile = context.getSharedPreferences("settings", 0).getString("accessProfile", "custom");
         approvalMode = context.getSharedPreferences("settings", 0).getString("approvalMode", "auto-review");
         documents = new DocumentStore(context);
         images = new ImageStore(context);
@@ -395,7 +396,7 @@ public final class Engine {
             "queuedMessages", queuedMessagesView(), "queueArmed", armedChatQueues.contains(threadId), "invocations", invocationView(), "codexClock", codexClockView(threadId),
             "pendingDeletionCount", pendingDeletionCount(), "devtools", devTools.status(), "linux", linux.status(),
             "phone", PhoneUseService.status(context), "phoneToolsAvailable", active == null || active.optInt("phoneToolsVersion") >= 1, "delegation", delegationView(),
-            "permissions", permissionMode, "approvalMode", approvalMode, "allFilesAccess", (Build.VERSION.SDK_INT >= 30 ? Environment.isExternalStorageManager() : context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED),
+            "accessProfile", accessProfile, "permissions", permissionMode, "approvalMode", approvalMode, "allFilesAccess", (Build.VERSION.SDK_INT >= 30 ? Environment.isExternalStorageManager() : context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED),
             "directWorkspace", documents.directDirectory() != null, "cwd", projectDirectory().getAbsolutePath(), "terminal", terminal.snapshot());
     }
     /** Return the most recent messages in their original chronological order. */
@@ -1213,21 +1214,32 @@ public final class Engine {
                         account = new JSONObject(); rateLimits = new JSONObject(); authState = "signed_out"; authError = "";
                         autoRestorePaused = true; publish(); reply.complete(obj("ok", true), null);
                     }
-                    case "permissions.set" -> {
-                        ensureEngineIdle();
+                    case "access.set", "permissions.set", "approvals.set" -> {
+                        ensureRuntimeSettingsIdle();
                         String mode = args.getString("mode");
-                        if (!Set.of("read-only", "workspace-write", "danger-full-access").contains(mode)) throw new IOException(t("잘못된 권한 모드입니다."));
-                        permissionMode = mode;
-                        context.getSharedPreferences("settings", 0).edit().putString("permissions", mode).apply();
-                        if (active != null && ready) resumeRemote(true);
-                        publish(); reply.complete(obj("ok", true), null);
-                    }
-                    case "approvals.set" -> {
-                        ensureEngineIdle(); String mode = args.getString("mode");
-                        if (!Set.of("ask", "auto-review", "allow-all").contains(mode)) throw new IOException(t("잘못된 승인 방식입니다."));
-                        approvalMode = mode; context.getSharedPreferences("settings", 0).edit().putString("approvalMode", mode).apply();
-                        if (active != null && ready) resumeRemote(true);
-                        publish(); reply.complete(obj("ok", true), null);
+                        String profile = "custom", sandbox = permissionMode, review = approvalMode;
+                        if ("access.set".equals(action)) {
+                            if (!Set.of("folder", "smart", "full").contains(mode)) throw new IOException(t("잘못된 권한 모드입니다."));
+                            profile = mode;
+                            sandbox = mode.equals("full") ? "danger-full-access" : "workspace-write";
+                            review = mode.equals("full") ? "allow-all" : "ask";
+                        } else if ("permissions.set".equals(action)) {
+                            if (!Set.of("read-only", "workspace-write", "danger-full-access").contains(mode)) throw new IOException(t("잘못된 권한 모드입니다."));
+                            sandbox = mode;
+                        } else {
+                            if (!Set.of("ask", "auto-review", "allow-all").contains(mode)) throw new IOException(t("잘못된 승인 방식입니다."));
+                            review = mode;
+                        }
+                        boolean reconnect = ready;
+                        if (process != null || ready) stopCodex();
+                        accessProfile = profile;
+                        permissionMode = sandbox;
+                        approvalMode = review;
+                        context.getSharedPreferences("settings", 0).edit().putString("permissions", sandbox)
+                            .putString("approvalMode", review).putString("accessProfile", profile).apply();
+                        publish();
+                        if (reconnect) start();
+                        reply.complete(obj("ok", true), null);
                     }
                     case "config.read" -> { File config = new File(codexHome.root(), "config.toml"); reply.complete(obj("content", config.exists() ? dev.mobilecodex.app.core.Utf8Files.read(config.toPath()) : ""), null); }
                     case "config.save" -> {
@@ -1579,13 +1591,17 @@ public final class Engine {
             // that exists: Codex rejects an MCP server that has no transport and will not start.
             if (retiredProBridgeConfigured(config)) builder.command().addAll(List.of("-c", "mcp_servers.mobile_codex_pro.enabled=false"));
             linux.configureEnvironment(builder.environment());
+            File storage = sharedStorage();
+            if (storage != null) builder.environment().put("MC_SHARED_STORAGE", storage.getAbsolutePath());
             builder.environment().put("CODEX_SELF_EXE", binary.getAbsolutePath());
             if (preferred != null) {
                 File cwd = builder.directory();
-                mountedProjects = documents.codexDirectories();
+                mountedProjects = "folder".equals(accessProfile) ? new LinkedHashSet<>() : documents.codexDirectories();
                 // The Linux launcher also binds the exact working-directory path.
                 mountedProjects.add(cwd);
                 Set<File> mounts = new LinkedHashSet<>(mountedProjects);
+                File shared = sharedStorage();
+                if (shared != null) mounts.add(shared);
                 mounts.add(new File(context.getFilesDir(), "images"));
                 mounts.add(new File(context.getFilesDir(), "attachments"));
                 builder = linuxCodex.server(preferred, processHome, cwd,
@@ -1901,7 +1917,7 @@ public final class Engine {
             + (documents.directDirectory() != null) + ". The exact model requested for this thread is "
             + (model == null || model.isBlank() ? "not available from the runtime" : model)
             + ". When the user asks which model you are, report that exact requested model id."
-            + linuxInstructions(linux.status(), processRelease != null) + ChatIconInstructions.forEnabled(chatIconsEnabled) + WidgetInstructions.forEnabled(providerSettings.widgets());
+            + accessInstructions() + linuxInstructions(linux.status(), processRelease != null) + ChatIconInstructions.forEnabled(chatIconsEnabled) + WidgetInstructions.forEnabled(providerSettings.widgets());
     }
     static String linuxInstructions(JSONObject state, boolean officialLinuxRuntime) {
         if (!state.optBoolean("installed") || !state.optBoolean("enabled"))
@@ -1914,7 +1930,22 @@ public final class Engine {
             + "Use the normal approval policy for Linux commands and package installations. PRoot does not grant Android root or provide a security sandbox. "
             + "Host credentials are not automatically available inside Linux. Do not copy them to work around login requirements. Model inference remains online.";
     }
-    private String approvalPolicy() { return "allow-all".equals(approvalMode) ? "never" : "on-request"; }
+    private File sharedStorage() {
+        if (!"full".equals(accessProfile) && !"smart".equals(accessProfile)) return null;
+        if (Build.VERSION.SDK_INT >= 30 ? !Environment.isExternalStorageManager()
+            : context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null;
+        File root = Environment.getExternalStorageDirectory();
+        return root.isDirectory() ? root : null;
+    }
+    private String accessInstructions() {
+        if ("folder".equals(accessProfile)) return " Only work inside the selected project folder. Do not request escalation or access other projects.";
+        File shared = sharedStorage();
+        if (shared == null) return "";
+        return " Android shared storage is available through the shell at " + shared.getAbsolutePath()
+            + ". Use absolute paths for other folders, not mobile_* document tools."
+            + ("smart".equals(accessProfile) ? " Request user approval for commands outside the project using the normal sandbox escalation mechanism." : "");
+    }
+    private String approvalPolicy() { return "folder".equals(accessProfile) || "allow-all".equals(approvalMode) ? "never" : "on-request"; }
     private String approvalsReviewer() { return "auto-review".equals(approvalMode) ? "auto_review" : "user"; }
     private JSONObject threadStartParams(String model) throws Exception {
         return threadStartParams(model, null);
@@ -4294,6 +4325,8 @@ public final class Engine {
             linux.configureEnvironment(builder.environment());
         }
         builder.redirectErrorStream(true);
+        File terminalStorage = sharedStorage();
+        if (terminalStorage != null) builder.environment().put("MC_SHARED_STORAGE", terminalStorage.getAbsolutePath());
         File helper = new File(context.getFilesDir(), "terminal_io.py");
         try (InputStream in = context.getAssets().open("rooms/terminal_io.py")) {
             Files.copy(in, helper.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);

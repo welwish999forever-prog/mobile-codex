@@ -235,6 +235,9 @@ def invoke(args, smoke=False):
     if not command:
         fail("missing guest command")
     argv = proot_argv(args.root, args.workspace, args.proot, args.loader, command)
+    shared = os.environ.get("MC_SHARED_STORAGE")
+    if not smoke and shared and shared.startswith("/storage/") and ":" not in shared and os.path.isdir(shared):
+        argv[argv.index("-w"):argv.index("-w")] = ["-b", shared + ":" + shared]
     env = guest_environment()
     env["PROOT_LOADER"] = args.loader
     env["PROOT_TMP_DIR"] = os.path.join(args.runtime_home, "tmp")

@@ -2004,3 +2004,16 @@ test('Localized voice, Git and credit messages round-trip across languages', asy
  select.value='en'; select.dispatchEvent(new w.Event('change')); await tick();
  for(const [en,zh] of pairs) assert.equal(L.statusLabel(zh),en);
 });
+
+test('Access presets ask before full access and lock during work',async()=>{
+ let consent=false;
+ const {w,calls,snapshot}=setup({}, {language:'zh',confirm:()=>consent});await tick();
+ const radio=id=>w.document.querySelector('input[name="access-level"][value="'+id+'"]');
+ for(const mode of ['smart','full','folder']){
+   if(mode==='full'){radio(mode).click();await tick();assert.ok(radio('smart').checked);consent=true;}
+   radio(mode).click();await tick();assert.ok(radio(mode).checked);
+ }
+ assert.deepEqual(calls.filter(x=>x.action==='access.set').map(x=>x.args.mode),['smart','full','folder']);
+ w.mobileCodexEvent('state',{...snapshot,busy:true,accessProfile:'folder'});
+ assert.ok(radio('full').disabled);
+});
