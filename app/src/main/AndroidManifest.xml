@@ -76,14 +76,5 @@
         </service>
         <service android:name=".LiveAudioService" android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
-        <receiver android:name=".DigestWidget" android:exported="false" android:label="@string/digest_name">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/digest_info"/>
-        </receiver>
-        <activity android:name=".DigestSettings" android:exported="false" android:theme="@android:style/Theme.Material.Light"/>
-        <service android:name=".DigestListener" android:label="@string/digest_name" android:exported="false"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
-        </service>
     </application>
 </manifest>

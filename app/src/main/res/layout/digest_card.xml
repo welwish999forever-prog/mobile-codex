@@ -1,8 +1,0 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/digest_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/digest_bg" android:orientation="vertical" android:padding="12dp">
- <TextView android:id="@+id/digest_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#006B59" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:text="@string/digest_name"/>
- <TextView android:id="@+id/digest_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:textColor="#172938" android:textSize="14sp" android:gravity="center_vertical" android:ellipsize="end" android:text="@string/digest_start"/>
- <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
- <TextView android:id="@+id/digest_time" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:maxLines="1" android:textColor="#596876" android:textSize="11sp"/>
- <TextView android:id="@+id/digest_edit" android:layout_width="wrap_content" android:layout_height="wrap_content" android:padding="4dp" android:text="@string/digest_setup" android:textColor="#006B59" android:textSize="12sp"/>
- </LinearLayout>
-</LinearLayout>
