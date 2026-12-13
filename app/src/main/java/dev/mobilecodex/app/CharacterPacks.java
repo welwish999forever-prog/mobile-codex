@@ -155,9 +155,9 @@ final class CharacterPacks {
     private JSONObject snapshotLocked() {
         org.json.JSONArray out = new org.json.JSONArray(); for (Pack p: packs.values()) {
             JSONObject icons=obj(); if (p.valid()) for (String key: KEYS) try { icons.put(key, iconUrl(p.id,key)); } catch (org.json.JSONException impossible) { throw new IllegalStateException(impossible); }
-            out.put(obj("id",p.id,"name",p.name,"valid",p.valid(),"error",p.error,"icons",icons));
+            out.put(obj("id",p.id,"name",p.name,"valid",p.valid(),"error",t(p.error),"icons",icons));
         }
-        return obj("folderName",folderName,"folderConfigured",tree != null,"selectedPackId",selectedId,"packs",out,"error",error);
+        return obj("folderName",folderName,"folderConfigured",tree != null,"selectedPackId",selectedId,"packs",out,"error",t(error));
     }
     private String iconUrl(String id,String key) { if (BUILTIN_ID.equals(id)) return "https://"+MainActivity.HOST+"/chat-icons/"+String.format(Locale.ROOT,"%02d",KEYS.indexOf(key)+1)+"-"+key+".png"; return "https://"+MainActivity.HOST+"/character-packs/"+id+"/"+key+"?v="+generation; }
     private Pack builtin() { Map<String,Image> m=new LinkedHashMap<>(); for(String key:KEYS)m.put(key,new Image(null,"image/png")); return new Pack(BUILTIN_ID,"기본 캐릭터",null,m); }

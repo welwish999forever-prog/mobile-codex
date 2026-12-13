@@ -1460,7 +1460,6 @@
   "지원하지 않는 언어 설정입니다.": "This language setting is not supported.",
   "음성 연결 요청이 올바르지 않습니다.": "Invalid voice connection request.",
   "지원하지 않는 음성입니다. 목록을 새로고침해 주세요.": "This voice is not supported. Refresh the voice list.",
-  "Codex 작업이 실패했습니다.": "The Codex task failed.",
   "지원하지 않는 에이전트 요청입니다.": "This agent request is not supported.",
   "음성 연결이 종료되었습니다.": "The voice connection has ended.",
   "로그인을 마친 뒤 다시 시도해 주세요.": "Finish signing in and try again.",
@@ -1599,5 +1598,11 @@
   "캐릭터팩이 너무 많습니다.": "There are too many character packs.",
   "먼저 개발 호스트를 등록해 주세요.": "Pair a development host first.",
   "등록한 개발 호스트가 서명한 작업만 새 대화로 실행합니다. 기존 승인 설정은 유지되며 휴대폰 제어는 제공하지 않습니다. 실행 엔진을 중지하거나 연결이 끊기면 작업 수신이 꺼집니다.": "Only signed tasks from a paired host open as new chats. Existing approvals stay in effect and Phone Control is unavailable. Intake turns off when the engine stops or disconnects.",
-  "등록한 개발 호스트의 서명된 작업만 받습니다. 휴대폰 제어는 제공하지 않습니다.": "Only signed tasks from a paired host are accepted. Phone Control is unavailable."
+  "등록한 개발 호스트의 서명된 작업만 받습니다. 휴대폰 제어는 제공하지 않습니다.": "Only signed tasks from a paired host are accepted. Phone Control is unavailable.",
+  "실행 중": "Running",
+  "실패": "Failed",
+  "{provider} 로그인": "Sign in to {provider}",
+  "연결 중…": "Connecting…",
+  "한울": "Hanul",
+  "햇살": "Haetsal"
 }

@@ -35,7 +35,7 @@ function setup(overrides = {}, options = {}) {
   w.confirm = () => true;
   for (const [key, value] of Object.entries(options.storage || {})) w.localStorage.setItem(key, value);
   w.Native = {
-    locale:() => JSON.stringify({choice:'ko', systemLanguage:'ko'}),
+    locale:() => JSON.stringify({choice:'source', systemLanguage:'ko'}),
     textSize:() => JSON.stringify({percent:100}),
     postMessage(raw) {
       const message = JSON.parse(raw); calls.push(message);

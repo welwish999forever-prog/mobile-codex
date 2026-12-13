@@ -10,6 +10,7 @@
   };
   const normalizeIconTag = value => String(value || '').replace(/[\u200B-\u200D\uFEFF\s]/g, '').toLowerCase();
   const chatIconTags = Object.create(null);
+  chatIcons.forEach(key => { chatIconTags[key] = key; });
   chatIconLabels.forEach((label, index) => { chatIconTags[normalizeIconTag(label)] = chatIcons[index]; });
   Object.entries(chatIconCategories).forEach(([category, icon]) => { chatIconTags[normalizeIconTag(category)] = icon; });
   // Preserve the 32 logical custom-pack states while accepting all new exact keys.

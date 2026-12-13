@@ -3054,13 +3054,20 @@
   $('language').value = L.choice();
   on('language', async () => {
     const choice = $('language').value;
-    try { await call('ui.locale', {language:choice}); } catch (error) { $('language').value = L.choice(); throw error; }
-    saveDraft(); saveOptions(); L.set(choice); window.dispatchEvent(new Event('welwish-language'));
+    $('language').disabled = true;
+    try {
+      const saved = await call('ui.locale', {language:choice});
+      L.set(saved?.choice || choice);
+    } finally {
+      $('language').value = L.choice();
+      $('language').disabled = false;
+    }
+    window.dispatchEvent(new Event('welwish-language'));
     for (const [buttonId, , collapseLabel, expandLabel] of sidebarSections) labelSidebarSection($(buttonId), collapseLabel, expandLabel);
     agentUi?.localize();
     refreshLocalizedControls();
     reportsUi?.localize?.(L.statusLabel);
-    modelKey = ''; render(await call('state')); renderDraftContext(); drawDictation(dictationState); await loadUpdates();
+    modelKey = ''; render(state); render(await call('state')); renderDraftContext(); drawDictation(dictationState); await loadUpdates();
     if (!$('file-panel').hidden) await listFiles();
     if ($('tools-dialog').open) await loadTools(false);
   }, 'change');

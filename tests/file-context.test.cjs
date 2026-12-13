@@ -15,7 +15,7 @@ function setup(overrides = {}) {
   w.HTMLDialogElement.prototype.close = function() { this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
   w.confirm = () => true;
   const snapshot = {ready:true, busy:false, permissions:'workspace-write', models:[], messages:[], sessions:[], account:{type:'chatgpt', email:'me@example.test'}, workspace:{selected:true, key:'A', name:'Project A', available:true}, cwd:'/A', threadId:'A-thread', status:'connected'};
-  w.Native = {locale:() => JSON.stringify({choice:'ko', systemLanguage:'ko'}), textSize:() => JSON.stringify({percent:100}), postMessage(raw) {
+  w.Native = {locale:() => JSON.stringify({choice:'source', systemLanguage:'ko'}), textSize:() => JSON.stringify({percent:100}), postMessage(raw) {
     const message = JSON.parse(raw); calls.push(message);
     queueMicrotask(async () => {
       try {

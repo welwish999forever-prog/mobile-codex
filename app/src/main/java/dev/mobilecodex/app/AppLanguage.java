@@ -27,7 +27,7 @@ final class AppLanguage {
         } catch (Exception failure) { android.util.Log.e("AppLanguage", "Unable to load bundled translations", failure); }
         return Map.of();
     }
-    static String choice(Context context) { String v = context.getSharedPreferences("appearance", 0).getString("language", "system"); return "ko".equals(v) ? "system" : v; }
+    static String choice(Context context) { String v = context.getSharedPreferences("appearance", 0).getString("language", "system"); return "en".equals(v) || "zh".equals(v) ? v : "system"; }
     static Locale locale(Context context) {
         String choice = choice(context);
         Locale requested = choice.equals("system") ? context.getResources().getConfiguration().getLocales().get(0) : Locale.forLanguageTag(choice);
@@ -40,6 +40,7 @@ final class AppLanguage {
         if (!Set.of("system", "en", "zh").contains(value)) throw new IllegalArgumentException("Unsupported language");
         if (!context.getSharedPreferences("appearance", 0).edit().putString("language", value).commit()) throw new java.io.IOException("Unable to save language setting");
         configure(context);
-        UsageWidgetProvider.updateAll(context);
+        try { UsageWidgetProvider.updateAll(context); }
+        catch (RuntimeException e) { android.util.Log.w("AppLanguage","Widget refresh deferred",e); }
     }
 }

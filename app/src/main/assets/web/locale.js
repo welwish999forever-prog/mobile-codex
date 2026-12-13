@@ -5,9 +5,9 @@
   let native = {};
   try { native = JSON.parse(window.Native?.locale?.() || '{}'); } catch {}
   const normalize = value => ['en','zh'].includes(value) ? value : 'system';
-  let choice = native.choice || normalize(localStorage.getItem('language'));
+  let choice = native.choice === 'source' ? 'source' : normalize(native.choice || localStorage.getItem('language'));
   const deviceLanguage = native.systemLanguage || navigator.language || 'en';
-  const language = () => { const code = (choice === 'system' ? deviceLanguage : choice).toLowerCase().split(/[-_]/)[0]; return choice === 'ko' ? 'ko' : code === 'zh' ? 'zh' : 'en'; };
+  const language = () => { const code = (choice === 'system' ? deviceLanguage : choice).toLowerCase().split(/[-_]/)[0]; return choice === 'source' ? 'ko' : code === 'zh' ? 'zh' : 'en'; };
   const t = (key, args = {}) => {
     const value = language() === 'ko' ? key : (language() === 'zh' ? window.MobileCodexChinese?.[key] : null) ?? catalog[key] ?? key;
     return value.replace(/\{([a-zA-Z]+)\}/g, (token, name) => Object.hasOwn(args, name) ? String(args[name]) : token);
@@ -36,7 +36,7 @@
   function apply() {
     document.documentElement.lang = language();
     const cn = document.querySelector('#language option[value="zh"]');
-    if (cn) cn.textContent = language() === 'en' ? 'Simplified Chinese' : language() === 'ko' ? '중국어 간체' : '简体中文';
+    if (cn) cn.textContent = language() === 'en' ? 'Simplified Chinese' : '简体中文';
     const voice = document.querySelector('#live-language option[value="zh"]');
     if (voice) voice.textContent = language()==='zh' ? '中文' : 'Chinese';
     document.querySelectorAll('option[value="en"]').forEach(o => { if(o.textContent==='English' || o.textContent==='英语') o.textContent=language()==='zh'?'英语':'English'; });
@@ -51,6 +51,6 @@
     }
   }
   window.MobileCodexLocale = {t, statusLabel, language, choice:() => choice, apply,
-    set(value) { choice = normalize(value); localStorage.setItem('language', choice); apply(); }};
+    set(value) { choice = normalize(value); apply(); try { localStorage.setItem('language', choice); } catch {} }};
   apply();
 })();

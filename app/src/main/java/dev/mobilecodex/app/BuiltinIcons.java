@@ -38,8 +38,48 @@ final class BuiltinIcons {
             } catch (Exception error) { throw new IOException("Cannot read bundled icons", error); }
         }
     }
+    // The old stickers include lettering in their pixels. Use uncaptioned Live
+    // frames for GPT and the portrait area of the other two character sheets.
+    private static final android.util.LruCache<String,byte[]> portraits = new android.util.LruCache<>(32);
+    private static synchronized InputStream portrait(AssetManager assets, String name) throws IOException {
+        boolean gpt = name.startsWith("gpt/");
+        int state = Integer.parseInt(name.substring(name.indexOf('/')+1, name.indexOf('/')+3));
+        int frame = switch (state) {
+            case 5, 8, 12, 16 -> 20;
+            case 4, 7, 9, 13, 18, 21, 25 -> 14;
+            case 6, 10, 15, 17, 19, 20, 22 -> 8;
+            case 11, 23, 24 -> 12;
+            default -> 2;
+        };
+        String folder = name.substring(0,name.indexOf('/'));
+        boolean webp=name.endsWith(".webp");
+        String key=folder+":"+(gpt?frame:0)+":"+webp;
+        byte[] cached=portraits.get(key);
+        if(cached!=null)return new ByteArrayInputStream(cached);
+        String asset=gpt?"gpt/live.png":folder+"/01.webp";
+        try(InputStream in=assets.open("web/agent-art/"+asset)){
+            android.graphics.BitmapRegionDecoder reader=android.graphics.BitmapRegionDecoder.newInstance(in,false);
+            if(reader==null)throw new IOException("Avatar unavailable");
+            try {
+                int x=(frame%6)*512,y=(frame/6)*512;
+                android.graphics.Rect region=gpt?new android.graphics.Rect(x+10,y+18,x+502,y+510)
+                    :new android.graphics.Rect(0,reader.getHeight()*32/100,reader.getWidth(),reader.getHeight());
+                android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();
+                opts.inSampleSize=gpt?2:1;
+                android.graphics.Bitmap icon=reader.decodeRegion(region,opts);
+                if(icon==null)throw new IOException("Avatar unavailable");
+                try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                    if(!icon.compress(webp?android.graphics.Bitmap.CompressFormat.WEBP:android.graphics.Bitmap.CompressFormat.PNG,100,out))
+                        throw new IOException("Avatar encoding failed");
+                    cached=out.toByteArray(); portraits.put(key,cached);
+                    return new ByteArrayInputStream(cached);
+                }finally{icon.recycle();}
+            }finally{reader.recycle();}
+        }
+    }
     static InputStream openArt(AssetManager assets, String name) throws IOException {
         if (!isArtFile(name)) throw new FileNotFoundException("Unknown artwork");
+        if (isEmoteFile(name)) return portrait(assets,name);
         return assets.open("web/agent-art/" + name);
     }
     static WebResourceResponse artResponse(AssetManager assets, String name) throws IOException {

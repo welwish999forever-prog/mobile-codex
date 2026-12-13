@@ -29,7 +29,7 @@ function setup(overrides = {}, options = {}) {
       w.mobileCodexEvent('response',{id:m.id,result});
     } catch(error) { w.mobileCodexEvent('response',{id:m.id,error:error.message}); }
   });}};
-  w.Native.locale = () => JSON.stringify({choice:options.language || 'ko',systemLanguage:options.systemLanguage || 'ko'});
+  w.Native.locale = () => JSON.stringify({choice:options.language || 'source',systemLanguage:options.systemLanguage || 'ko'});
   w.Native.textSize = () => JSON.stringify({percent:options.textSize ?? 100});
   w.eval(fs.readFileSync(root+'translations.js','utf8')); w.eval(fs.readFileSync(root+'locale.js','utf8'));
   w.eval(fs.readFileSync(root+'ui-core.js','utf8')); if (options.withReports) w.eval(fs.readFileSync(root+'reports.js','utf8')); w.eval(fs.readFileSync(root+'app.js','utf8'));
@@ -1524,7 +1524,7 @@ test('edited update source disables old candidate actions and download names its
 });
 
 test('language switch preserves drafts, model content and editor values',async()=>{
- const {w,snapshot,calls}=setup({}, {language:'ko'});await tick();const d=w.document;
+ const {w,snapshot,calls}=setup({}, {language:'source'});await tick();const d=w.document;
  const raw='설정 파일 보내기';w.mobileCodexEvent('state',{...snapshot,messages:[{id:'a',role:'assistant',text:raw}]});
  d.getElementById('prompt').value='기존 초안';d.getElementById('prompt').dispatchEvent(new w.Event('input'));
  d.getElementById('editor').value='사용자 파일';d.getElementById('instructions-editor').value='기존 지침';
@@ -2035,4 +2035,24 @@ test('App Studio tracks separate apps and hands a scoped offline build to Androi
  d.getElementById('studio-dialog').close();
  w.mobileCodexEvent('state',{...snapshot,workspace:{key:'two'}});await open();
  assert.equal(field('select').options.length,1);
+});
+
+test('Legacy Korean selection falls back to the system and UI stays localized across changes',async()=>{
+ const {w}=setup({}, {language:'ko',systemLanguage:'zh-CN',withReports:true});await tick();
+ const d=w.document,menu=d.getElementById('language');
+ assert.equal(menu.value,'system');
+ for(const choice of ['zh','en','system']){
+   menu.value=choice;menu.dispatchEvent(new w.Event('change'));await tick();await tick();
+   assert.equal(d.documentElement.lang,choice==='en'?'en':'zh');
+   assert.equal(menu.value,choice);
+   assert.equal(menu.disabled,false);
+   assert.equal(w.MobileCodexLocale.t('연결 중…'),choice==='en'?'Connecting…':'正在连接…');
+   const leaks=[];
+   for(const el of d.querySelectorAll('body *:not(script):not(style)')){
+     const labels=[...el.childNodes].filter(x=>x.nodeType===3).map(x=>x.textContent);
+     for(const a of ['aria-label','placeholder','title','data-prompt']) labels.push(el.getAttribute(a));
+     for(const label of labels)if(/[가-힣]/.test(label))leaks.push([el.id,label.slice(0,60)]);
+   }
+   assert.deepEqual(leaks,[]);
+ }
 });
