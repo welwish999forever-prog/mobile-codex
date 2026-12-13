@@ -1994,3 +1994,13 @@ test('Chinese and English relabel live controls without changing their values',a
  }
  assert.deepEqual(JSON.parse(JSON.stringify(w.MobileCodexChinese)),JSON.parse(fs.readFileSync('app/src/main/assets/translations-zh.json','utf8')));
 });
+
+test('Localized voice, Git and credit messages round-trip across languages', async()=>{
+ const {w}=setup({}, {language:'zh'}); await tick();
+ const L=w.MobileCodexLocale;
+ const pairs=[['Unmute microphone','取消麦克风静音'],['No hunks.','没有差异块。'],['Use one rate-limit reset credit?','确定使用一张额度重置卡吗？'],['Reset time unavailable','无法获取重置时间']];
+ for(const [en,zh] of pairs) assert.equal(L.statusLabel(en),zh);
+ const select=w.document.getElementById('language');
+ select.value='en'; select.dispatchEvent(new w.Event('change')); await tick();
+ for(const [en,zh] of pairs) assert.equal(L.statusLabel(zh),en);
+});
