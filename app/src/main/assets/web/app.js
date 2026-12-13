@@ -1495,6 +1495,7 @@
     $('linux-voice-row').hidden = !info || !Object.hasOwn(info, 'voiceEnabled') || (!voice.checked && !canUseLinuxVoice);
     voice.disabled = !!info?.busy || linuxRequestPending || (!voice.checked && !(canUseLinuxVoice && info.enabled));
     const details = $('linux-environment-details'), status = $('linux-environment-status'), progress = $('linux-environment-progress'), install = $('linux-install'), cancel = $('linux-cancel'), remove = $('linux-remove'), enabled = $('linux-enabled'), enableRow = card.querySelector('.linux-enable-row');
+    progress.setAttribute('aria-label', t('Linux 환경 설치 진행률'));
     $('linux-environment-title').textContent = t('Linux 환경'); $('linux-environment-description').textContent = t('필요할 때만 내려받아 Codex와 터미널 명령에 사용합니다. 프로젝트 파일은 그대로 유지됩니다.'); $('linux-enable-title').textContent = t('Linux 환경 사용'); $('linux-enable-description').textContent = t('Codex와 기본 터미널에서 Linux 명령을 실행합니다.'); cancel.textContent = t('취소'); remove.textContent = t('Linux 환경 삭제');
     if (!supported) {
       const error = linuxStatusError || info?.error || '';
@@ -1510,7 +1511,7 @@
     const progressState = ['downloading','verifying','extracting','checking'].includes(info.state);
     progress.hidden = !progressState;
     if (progressState) { if (info.state === 'downloading' && Number.isFinite(total) && total > 0) { progress.max = total; progress.value = Math.min(Math.max(downloaded || 0, 0), total); } else progress.removeAttribute('value'); }
-    status.textContent = linuxStatusError || info.error || linuxPhase(info);
+    status.textContent = L.statusLabel(linuxStatusError || info.error) || linuxPhase(info);
     status.classList.toggle('error', !!(linuxStatusError || info.error || info.state === 'error'));
     install.hidden = !!info.installed || busy;
     install.textContent = info.state === 'error' || info.state === 'cancelled' ? t('다시 시도') : t('설치');
@@ -1773,7 +1774,7 @@
   }
   function renderPhone() {
     const phone = state.phone || {};
-    $('phone-status').textContent = phone.status || t('접근성 설정에서 Mobile Codex 휴대폰 제어를 켜 주세요.');
+    $('phone-status').textContent = L.statusLabel(phone.status) || t('접근성 설정에서 Mobile Codex 휴대폰 제어를 켜 주세요.');
     $('phone-enable').disabled = !phone.connected || !!phone.enabled; $('floating-chat').disabled = !phone.connected;
     $('phone-enable').hidden = !!phone.enabled;
     $('phone-disable').hidden = !phone.enabled;
@@ -3064,6 +3065,7 @@
     }
     window.dispatchEvent(new Event('welwish-language'));
     for (const [buttonId, , collapseLabel, expandLabel] of sidebarSections) labelSidebarSection($(buttonId), collapseLabel, expandLabel);
+    liveUi?.localize?.();
     agentUi?.localize();
     refreshLocalizedControls();
     reportsUi?.localize?.(L.statusLabel);

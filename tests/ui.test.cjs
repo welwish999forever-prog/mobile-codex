@@ -2056,3 +2056,20 @@ test('Legacy Korean selection falls back to the system and UI stays localized ac
    assert.deepEqual(leaks,[]);
  }
 });
+
+test('Switching languages refreshes native status labels and preserves command names',async()=>{
+ const {w}=setup({}, {language:'zh'});await tick();
+ const d=w.document;
+ w.eval(fs.readFileSync(root+'live.js','utf8'));
+ const live=w.MobileCodexLive.create({call:async()=>({}),getState:()=>({}),getOptions:()=>({}),t:w.MobileCodexLocale.t,changed:()=>{}});
+ d.getElementById('live-status').textContent='正在连接…';
+ const menu=d.getElementById('language');
+ menu.value='en';menu.dispatchEvent(new w.Event('change'));await tick();await tick();
+ live.localize();
+ assert.equal(d.getElementById('live-status').textContent,'Connecting…');
+ assert.equal(d.getElementById('linux-environment-progress').getAttribute('aria-label'),'Linux environment installation progress');
+ for(const [key,en] of Object.entries(w.MobileCodexEnglish)){
+   for(const id of en.match(/\b\w+_\w+\b/g)||[])assert.ok(w.MobileCodexChinese[key].includes(id),id);
+ }
+ assert.equal(d.getElementById('composer-access'),null);
+});

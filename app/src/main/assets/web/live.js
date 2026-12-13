@@ -129,8 +129,11 @@
       if (!catalog.ids.length) throw new Error(t('사용 가능한 음성이 없습니다.'));
       voices = catalog.ids;
       if (!voices.includes(voice)) voice = catalog.defaultVoice;
+      renderVoiceChoices(voice);
+    }
+    function renderVoiceChoices(selected) {
       $('live-voice').replaceChildren(...voices.map(id => new Option(t(voiceName(id)), id)));
-      $('live-voice').value = voice;
+      $('live-voice').value = selected;
       $('live-voice-list').replaceChildren(...voiceGroups(voices).flatMap(group => {
         const heading = document.createElement('div');
         heading.className = 'live-voice-group'; heading.textContent = t(group.label);
@@ -289,7 +292,17 @@
       current.lastFrameAt = undefined;
       if (!document.hidden) animate(current);
     });
-    return {active, update, event, end};
+    function localize() {
+      const statusNode = $('live-status');
+      statusNode.textContent = window.MobileCodexLocale.statusLabel(statusNode.textContent);
+      $('live-title').textContent = t(settings ? '음성 설정' : 'Codex Live');
+      if (voices.length) {
+        const pendingLanguage = $('live-language').value;
+        renderVoiceChoices($('live-voice').value || voice);
+        $('live-language').value = pendingLanguage;
+      }
+    }
+    return {active, update, event, end, localize};
   }
   if (typeof module !== 'undefined') module.exports = {voicesFrom, voiceName, voiceGroups, createMotion, advanceMotion, framePosition};
   if (typeof window !== 'undefined') window.MobileCodexLive = {create, voicesFrom};
