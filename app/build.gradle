@@ -11,6 +11,7 @@ android {
         applicationId 'dev.welwish.mobilecodex'
         minSdk 29
         targetSdk 35
+        // WelWish Code 0.5.5 language corrections
         versionCode 90
         versionName '0.5.5'
         buildConfigField 'String', 'SOURCE_SHA', '"' + ((System.getenv('GITHUB_SHA') ?: 'local').take(12)) + '"'
