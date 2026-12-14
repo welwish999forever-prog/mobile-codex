@@ -22,7 +22,7 @@ public class DigestSettings extends Activity {
     private boolean created;
     private long pendingSince;
     private boolean returning;
-    private int readGeneration;
+    private AlertDialog bindingDialog;
     private TextView pendingNote;
     private TextView preview;
     private DigestEditor editor;
@@ -128,10 +128,10 @@ public class DigestSettings extends Activity {
         form.addView(scheduleForm);
         Button task = button(tr("新建 · 复制指令并打开 ChatGPT", "New · Copy request and open ChatGPT"),v -> save(true));
         pendingNote=new TextView(this);
-        pendingNote.setText(tr("在 ChatGPT 新对话中粘贴并发送。创建完成后，复制回复中的页面链接并切回此处自动绑定。",
-            "Paste and send in a new chat. Copy the returned page link and switch back to bind automatically."));
+        pendingNote.setText(tr("在 ChatGPT 新对话中粘贴并发送。创建完成后，复制回复中的页面链接并切回此处确认绑定。",
+            "Paste and send in a new chat. Copy the returned page link and switch back to confirm the page."));
         form.addView(pendingNote);
-        Button paste=button(tr("从剪贴板绑定页面","Bind page from clipboard"),v -> readPage(true,0,++readGeneration));
+        Button paste=button(tr("从剪贴板绑定页面","Bind page from clipboard"),v -> showBindingDialog(true));
         if (state!=null) {
             pendingSince=state.getLong("pendingSince");
             returning=state.getBoolean("returning");
@@ -285,8 +285,8 @@ public class DigestSettings extends Activity {
             message(tr("无法复制指令，请检查剪贴板权限","Check clipboard access and try again."));
             return;
         }
-        pendingNote.setText(tr("等待绑定。复制回复的页面链接后返回，若未自动绑定请点下方按钮。",
-            "Waiting for a page. Copy the reply link and return. If needed, use the button below."));
+        pendingNote.setText(tr("等待绑定。复制回复的页面链接后返回，在弹窗中确认绑定。",
+            "Waiting for a page. Copy the reply link and return. Confirm the page in the dialog."));
         pendingSince=System.currentTimeMillis();
         returning=false;
         Intent open=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://chatgpt.com/"));
@@ -303,7 +303,7 @@ public class DigestSettings extends Activity {
 
     @Override protected void onPause() {
         if (pendingSince>0) returning=true;
-        readGeneration++;
+        if (bindingDialog!=null) bindingDialog.dismiss();
         super.onPause();
     }
 
@@ -319,52 +319,85 @@ public class DigestSettings extends Activity {
 
     private void checkReturn() {
         if (!returning || pendingSince==0 || !hasWindowFocus() || isFinishing()) return;
-        int generation=++readGeneration;
-        pendingNote.postDelayed(() -> readPage(false,0,generation),250);
+        pendingNote.postDelayed(() -> {
+            if (returning && pendingSince>0 && hasWindowFocus()) showBindingDialog(false);
+        },250);
     }
 
-    private void readPage(boolean explicit,int attempt,int generation) {
-        if (generation!=readGeneration || isFinishing() || isDestroyed()) return;
-        if (!explicit && (!returning || pendingSince==0)) return;
+    private void showBindingDialog(boolean explicit) {
+        if (isFinishing() || isDestroyed() || bindingDialog!=null) return;
+        returning=false;
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad=(int)(20*getResources().getDisplayMetrics().density);
+        box.setPadding(pad,pad,pad,0);
+        TextView label=new TextView(this);
+        label.setText(value(title));
+        box.addView(label);
+        EditText address=new EditText(this);
+        address.setHint(tr("粘贴 ChatGPT 私人页面链接","Paste the private ChatGPT page URL"));
+        address.setMaxLines(4);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(address);
+        Button refresh=new Button(this);
+        refresh.setText(tr("重新读取剪贴板","Read clipboard again"));
+        box.addView(refresh);
+        refresh.setOnClickListener(v -> fillPage(address,true));
+        bindingDialog=new AlertDialog.Builder(this)
+            .setTitle(tr("绑定页面","Bind page"))
+            .setView(box)
+            .setNegativeButton(tr("稍后绑定","Later"),null)
+            .setPositiveButton(tr("确认绑定","Confirm binding"),null)
+            .setOnDismissListener(dialog -> bindingDialog=null)
+            .create();
+        bindingDialog.setOnShowListener(d -> {
+            AlertDialog dialog=(AlertDialog)d;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String page=DigestBinding.pageFromClipboard(value(address),value(url));
+                if (page==null) {
+                    address.setError(tr("请检查页面链接是否有效且与卡片地址一致","Check the private page URL and card address."));
+                    return;
+                }
+                if (!value(taskLink).isEmpty()) {
+                    message(tr("已有任务链接，请使用匹配已有任务。","Use Find page for existing task for the linked task."));
+                    return;
+                }
+                pendingSince=0;
+                url.setText(page);
+                dialog.dismiss();
+                created=true;
+                save(false);
+                created=false;
+            });
+            address.postDelayed(() -> {
+                if (dialog.isShowing() && value(address).isEmpty()) fillPage(address,explicit);
+            },300);
+        });
+        bindingDialog.show();
+    }
+
+    private void fillPage(EditText address,boolean explicit) {
         String page=null;
-        String failure=tr("请复制 ChatGPT 回复的私人页面链接，再点「从剪贴板绑定页面」。",
-            "Copy the private page URL from the reply, then tap Bind page from clipboard.");
         try {
-            ClipboardManager clipboard=getSystemService(ClipboardManager.class);
-            ClipData clip=hasWindowFocus() ? clipboard.getPrimaryClip() : null;
+            ClipData clip=getSystemService(ClipboardManager.class).getPrimaryClip();
             if (clip!=null && clip.getItemCount()==1) {
                 ClipData.Item item=clip.getItemAt(0);
                 CharSequence text=item.getText();
                 if (text==null && item.getUri()!=null) text=item.getUri().toString();
                 String raw=text==null ? "" : text.toString();
-                long copied=clip.getDescription().getTimestamp();
                 page=explicit ? DigestBinding.pageFromClipboard(raw,value(url))
-                    : DigestBinding.copiedPage(raw,value(url),pendingSince,copied);
-                if (page==null && DigestBinding.pageFromClipboard(raw,"")!=null) {
-                    failure=!value(url).isEmpty() && DigestBinding.pageFromClipboard(raw,value(url))==null
-                        ? tr("复制的页面与已填地址不同，请核对页面链接。","The copied page differs from the entered URL. Check the page link.")
-                        : tr("无法确认复制时间，请点「从剪贴板绑定页面」。","Copy time unavailable or stale. Tap Bind page from clipboard.");
-                }
+                    : DigestBinding.copiedPage(raw,value(url),pendingSince,clip.getDescription().getTimestamp());
             }
         } catch (SecurityException denied) {
-            failure=tr("无法读取剪贴板，请手动粘贴页面链接。","Clipboard unavailable. Paste the page link manually.");
-        }
-        if (page==null && !explicit && attempt<3) {
-            pendingNote.postDelayed(() -> readPage(false,attempt+1,generation),500);
+            address.setError(tr("剪贴板不可用，请粘贴链接","Clipboard unavailable. Paste the link."));
             return;
         }
-        returning=false;
-        if (page==null || !value(taskLink).isEmpty()) {
-            if (!value(taskLink).isEmpty()) failure=tr("已有任务链接，请使用匹配已有任务。","Use Find page for existing task for the linked task.");
-            pendingNote.setText(failure);
-            message(failure);
-            return;
+        if (page!=null) {
+            address.setText(page);
+            address.setError(null);
+        } else if (explicit) {
+            address.setError(tr("未读取到匹配的私人页面链接，请粘贴链接","No matching private page URL. Paste the link."));
         }
-        pendingSince=0;
-        url.setText(page);
-        created=true;
-        save(false);
-        created=false;
     }
 
     private void save(boolean createTask) {
