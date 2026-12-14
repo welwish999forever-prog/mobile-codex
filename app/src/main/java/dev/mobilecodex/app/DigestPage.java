@@ -6,11 +6,23 @@ import android.net.Uri;
 import android.os.*;
 import android.webkit.*;
 import android.widget.*;
+import org.json.JSONObject;
 import org.json.JSONTokener;
+import android.view.View;
+import android.text.util.Linkify;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 
 public final class DigestPage extends Activity {
     private Reader reader;
     private WebView web;
+    private int widgetId;
+    private String pageUrl;
+    private LinearLayout box;
+    private Button local;
+    private ScrollView scroll;
+    private TextView report;
+    private TextView status;
 
     static boolean valid(String url) {
         return url != null && url.matches("https://chatgpt[.]com/space/[a-zA-Z0-9_-]+/?");
@@ -22,19 +34,84 @@ public final class DigestPage extends Activity {
         String preview = getIntent().getStringExtra("preview");
         String url = preview != null ? preview : DigestWidget.prefs(this,id).getString("url","");
         if (id < 0 || !valid(url)) { finish(); return; }
-        LinearLayout box = new LinearLayout(this);
+        widgetId = id;
+        pageUrl = url;
+        setTitle("每日卡片");
+        box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        Button reload = new Button(this);
-        reload.setText("登录后点此重新读取日报");
-        box.addView(reload);
-        Button external = new Button(this);
-        external.setText("在外部打开原页");
-        external.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))));
-        box.addView(external);
-        web = new WebView(this);
-        box.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout actions = new LinearLayout(this);
+        box.addView(actions);
+        local = action(actions, "本地全文", v -> showLocal());
+        action(actions, "刷新原页", v -> openPage(preview));
+        action(actions, "外部打开", v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
+            catch (ActivityNotFoundException e) { Toast.makeText(this,"没有可用的浏览器",Toast.LENGTH_SHORT).show(); }
+        });
+        status = new TextView(this);
+        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+        status.setPadding(pad,pad/2,pad,pad/2);
+        box.addView(status);
+        scroll = new ScrollView(this);
+        report = new TextView(this);
+        report.setPadding(pad,pad/2,pad,pad);
+        report.setTextSize(17);
+        report.setLineSpacing(0,1.25f);
+        report.setAutoLinkMask(Linkify.WEB_URLS);
+        report.setTextIsSelectable(true);
+        scroll.addView(report);
+        box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(box);
-        reader = new Reader(web,id,url,true,() -> {});
+        local.setVisibility(preview == null ? View.VISIBLE : View.GONE);
+        if (preview != null || !showLocal()) openPage(preview);
+        else if (!DigestFilter.current(settings().getLong("reportTime",0),System.currentTimeMillis()))
+            DigestPageJob.schedule(this,id);
+    }
+
+    private Button action(LinearLayout parent,String label,View.OnClickListener click) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setOnClickListener(click);
+        parent.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+        return button;
+    }
+
+    private SharedPreferences settings() {
+        return DigestWidget.prefs(this,widgetId);
+    }
+
+    private boolean showLocal() {
+        SharedPreferences prefs = settings();
+        String text = prefs.getString("reportText","");
+        long saved = prefs.getLong("reportTime",0);
+        boolean available = pageUrl.equals(prefs.getString("url","")) && !text.isEmpty() && saved > 0;
+        local.setEnabled(available);
+        if (!available) return false;
+        String time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+            .withZone(DigestFields.ZONE).format(Instant.ofEpochMilli(saved));
+        String label = DigestFilter.current(saved,System.currentTimeMillis()) ? "本地全文" : "上次全文";
+        status.setText(label + " · " + time + " 同步（北京时间）");
+        report.setText(text);
+        scroll.setVisibility(View.VISIBLE);
+        if (web != null) web.setVisibility(View.GONE);
+        return true;
+    }
+
+    private void openPage(String preview) {
+        int id = widgetId;
+        String url = pageUrl;
+        if (web == null) {
+            web = new WebView(this);
+            box.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+            reader = new Reader(web,id,url,true,() -> {
+                if (web.getVisibility() == View.VISIBLE) {
+                    local.setEnabled(!settings().getString("reportText","").isEmpty());
+                    status.setText(reader.problem);
+                }
+            });
+        }
+        scroll.setVisibility(View.GONE);
+        web.setVisibility(View.VISIBLE);
+        status.setText("正在读取原页，登录后可点刷新原页");
         if (preview != null) {
             reader.preview = body -> {
                 if (body != null) setResult(RESULT_OK,new Intent().putExtra("body",body).putExtra("url",url));
@@ -42,12 +119,28 @@ public final class DigestPage extends Activity {
                 finish();
             };
         }
-        reload.setOnClickListener(v -> reader.start());
         reader.start();
     }
 
+    private final SharedPreferences.OnSharedPreferenceChangeListener onUpdate = (prefs,key) -> {
+        if ("reportTime".equals(key) && scroll.getVisibility() == View.VISIBLE) showLocal();
+    };
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (scroll != null) {
+            settings().registerOnSharedPreferenceChangeListener(onUpdate);
+            if (scroll.getVisibility() == View.VISIBLE) showLocal();
+        }
+    }
+
+    @Override protected void onStop() {
+        if (scroll != null) settings().unregisterOnSharedPreferenceChangeListener(onUpdate);
+        super.onStop();
+    }
+
     @Override protected void onPause() {
-        CookieManager.getInstance().flush();
+        if (web != null) CookieManager.getInstance().flush();
         super.onPause();
     }
 
@@ -69,6 +162,9 @@ public final class DigestPage extends Activity {
         java.util.function.Consumer<String> preview;
         String problem = "无法读取，请检查网络或登录状态";
         boolean custom;
+        String candidate;
+        String fullText;
+        long started;
         Reader(WebView view,int id,String url,boolean visible,Runnable done) {
             this.web=view; this.context=view.getContext(); this.id=id;
             this.url=url; this.visible=visible; this.done=done;
@@ -99,6 +195,10 @@ public final class DigestPage extends Activity {
         void stop() { generation++; handler.removeCallbacksAndMessages(null); }
         void start() {
             stop();
+            candidate = null;
+            fullText = null;
+            started = System.currentTimeMillis();
+            problem = "无法读取，请检查网络或登录状态";
             custom = preview != null || DigestWidget.prefs(context,id).getBoolean("custom",false);
             int token=generation;
             handler.postDelayed(() -> finish(token,null),visible?120000:35000);
@@ -113,20 +213,58 @@ public final class DigestPage extends Activity {
                 return;
             }
             String pattern = custom ? DigestFields.BLOCK : DigestFilter.BLOCK;
-            String script="(()=>{if(location.origin!=='https://chatgpt.com'||location.pathname.replace(/\\/$/,'')!=='"
-                +Uri.parse(url).getPath().replaceAll("/$","")
-                +"')return '';const t=document.body?.innerText||'';return (t.match(/"+pattern+"/g)||[]).slice(0,8).join('\\n') || (t.includes('【桌面摘要')||t.includes('【保研日报')?'INVALID':'')})()";
+            String script = """
+                (() => {
+                  if (location.origin !== 'https://chatgpt.com' || location.pathname.replace(/\\/$/, '') !== '%PATH%') return null;
+                  const pattern = /%PATTERN%/g;
+                  const text = document.body?.innerText || '';
+                  const blocks = (text.match(pattern) || []).slice(0, 8);
+                  if (!blocks.length) return null;
+                  const result = {source: blocks.join('\\n')};
+                  if (document.readyState !== 'complete') return result;
+                  const roots = document.querySelectorAll('main,[role="main"],article,.ProseMirror,[contenteditable="true"],[role="document"]');
+                  const root = [...roots].find(el => el.getClientRects().length &&
+                    el.innerText.includes(blocks[0]) && el.innerText.replace(pattern, '').trim() &&
+                    !el.querySelector('aside,nav,[role="navigation"]'));
+                  if (!root || root.closest('[aria-busy="true"]') || root.querySelector('[aria-busy="true"]')) return result;
+                  const rendered = root.innerText.trim();
+                  const links = new Map();
+                  for (const link of root.querySelectorAll('a[href]')) {
+                    if (!link.getClientRects().length || !['http:', 'https:'].includes(link.protocol)) continue;
+                    if (!rendered.includes(link.href)) links.set(link.href,link.innerText.trim());
+                  }
+                  let article = rendered;
+                  if (links.size) {
+                    article += '\\n\\n原文链接';
+                    for (const [href, label] of links) article += '\\n' + label + ' ' + href;
+                  }
+                  if (article.length <= 250000) result.report = article;
+                  return result;
+                })()
+                """.replace("%PATH%",Uri.parse(url).getPath().replaceAll("/$",""))
+                    .replace("%PATTERN%",pattern);
             web.evaluateJavascript(script, raw -> {
                 if (generation!=token) return;
                 String body=null;
                 try {
                     Object text=new JSONTokener(raw).nextValue();
-                    if (text instanceof String source && !source.isEmpty()) {
+                    if (text instanceof JSONObject page) {
+                        String source = page.getString("source");
                         long now = System.currentTimeMillis();
                         body = custom ? DigestFields.extract(source,now) : DigestFilter.fromPage(source,now);
-                        problem = source.equals("INVALID") || source.contains(DigestFields.date(now))
+                        if (body != null && preview == null) {
+                            String article = page.optString("report","");
+                            if (!article.isEmpty() && article.equals(candidate)) {
+                                fullText = article;
+                            } else if (now - started < 28000) {
+                                candidate = article;
+                                handler.postDelayed(() -> poll(token),1500);
+                                return;
+                            }
+                        }
+                        problem = source.contains(DigestFields.date(now))
                             ? "摘要格式异常，请检查字段和结束标记" : "今日摘要尚未更新";
-                        if (body == null && (!visible || (preview != null && !source.equals("INVALID")))) { finish(token,null); return; }
+                        if (body == null && (!visible || preview != null)) { finish(token,null); return; }
                     }
                 } catch (Exception ignored) {}
                 if (body!=null) finish(token,body);
@@ -138,18 +276,27 @@ public final class DigestPage extends Activity {
             stop();
             if (preview != null) { preview.accept(body); return; }
             SharedPreferences s=DigestWidget.prefs(context,id);
-            if (url.equals(s.getString("url","")) && DigestWidget.usesPage(s) && custom == s.getBoolean("custom",false)) {
+            if (url.equals(s.getString("url","")) && s.getLong("lastReadStarted",0) <= started
+                    && (visible || !s.getBoolean("manual",false)) && DigestWidget.usesPage(s) && custom == s.getBoolean("custom",false)) {
                 if (custom && body != null && s.getBoolean("strict",false)
                         && !DigestFields.matchesConfig(body,s.getString("fields",""))) {
                     problem = "页面字段或正文与配置不符，请检查字段和顺序";
                     body = null;
                 }
                 if (body!=null) {
-                    s.edit().remove("problem").putBoolean("pageSync",true).putString("body",body).putLong("time",System.currentTimeMillis())
-                        .putBoolean("page",true).putBoolean("manual",false).putBoolean("pageMiss",false).apply();
+                    long now = System.currentTimeMillis();
+                    SharedPreferences.Editor edit = s.edit().remove("problem").putBoolean("pageSync",true)
+                        .putString("body",body).putLong("time",now).putLong("lastReadStarted",started)
+                        .putBoolean("page",true).putBoolean("manual",false).putBoolean("pageMiss",false);
+                    problem = "摘要已同步，未能提取完整正文";
+                    if (fullText != null) {
+                        edit.putString("reportText",fullText).putLong("reportTime",now);
+                        problem = "已同步摘要和本地全文";
+                    }
+                    edit.apply();
                 } else s.edit().putString("problem",problem).putBoolean("pageMiss",true).apply();
                 DigestWidget.draw(context,id);
-                if (visible) Toast.makeText(context,body==null?problem:"今日摘要已同步到桌面",Toast.LENGTH_SHORT).show();
+                if (visible) Toast.makeText(context,problem,Toast.LENGTH_SHORT).show();
             }
             done.run();
         }
