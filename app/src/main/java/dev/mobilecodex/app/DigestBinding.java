@@ -20,20 +20,30 @@ final class DigestBinding {
         return new ArrayList<>(links);
     }
 
-    static String confirmedPage(String reply,String token,String expected) {
-        String[] lines = reply.trim().split("\\r?\\n");
-        if (lines.length != 3 || !lines[0].trim().equals("WELWISH_CREATED "+token)) return null;
-        String page = lines[1].trim();
-        if (!PAGE.matcher(page).matches() || !lines[2].matches("NEXT \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}")) return null;
-        try {
-            java.time.LocalDateTime.parse(lines[2].substring(5).replace(' ','T'));
-        } catch (java.time.format.DateTimeParseException invalid) { return null; }
+    static String copiedPage(String text,String expected,long started,long copied) {
+        if (started<=0 || copied<=started || text==null) return null;
+        return pageFromClipboard(text,expected);
+    }
+
+    static String pageFromClipboard(String text,String expected) {
+        if (text==null || text.length()>4096) return null;
+        String link=text.replace("\u200B","").replace("\uFEFF","").trim();
+        if (link.startsWith("<") && link.endsWith(">")) link=link.substring(1,link.length()-1);
+        if (link.startsWith("[") && link.endsWith(")")) {
+            int split=link.indexOf("](");
+            if (split<1 || link.indexOf("](",split+2)>=0) return null;
+            String label=link.substring(1,split);
+            link=link.substring(split+2,link.length()-1);
+            if (label.contains("://") && !label.equals(link)) return null;
+        }
+        if (!link.matches("https://chatgpt[.]com/space/page_[A-Za-z0-9_-]{8,}/?(?:[?#][^\\s]*)?")) return null;
+        String page=link.split("[?#]",2)[0].replaceFirst("/$","");
         if (!expected.isEmpty() && !page.equals(expected.replaceFirst("/$",""))) return null;
         return page;
     }
 
     static String request(String title,String link,String spec,boolean custom,String schedule,
-                          String instructions,String limits,boolean english,String token) {
+                          String instructions,String limits,boolean english) {
         String target = link.isEmpty() ? "WELWISH_PAGE_URL" : link;
         String setup = "";
         if (link.isEmpty()) {
@@ -42,9 +52,8 @@ final class DigestBinding {
                 : "先按名称和主题检查重复任务，已有则停止并说明。新建以卡片名称命名的私人 ChatGPT 页面，按下方字段写入今天的首份摘要，未知值填待核实。将任务中的 WELWISH_PAGE_URL 替换为真实页面链接。页面创建失败时停止。\n";
         }
         String receipt = english
-            ? "\nFor this setup reply only, after verifying the enabled task, its page URL and next Beijing run, return exactly three plain text lines. Replace the placeholders with the actual values. Never return this receipt for duplicates or failures."
-            : "\n仅本次创建回复遵循以下格式。核实任务已启用、写入页面地址正确且下次运行时间明确后，严格返回三行纯文本，替换页面地址和北京时间。重复或失败时只说明原因，禁止返回成功标记。";
-        return setup + DigestFields.taskPrompt(title,target,spec,custom,schedule,instructions,limits,english)
-            + receipt + "\nWELWISH_CREATED " + token + "\nhttps://chatgpt.com/space/page_ID\nNEXT YYYY-MM-DD HH:mm";
+            ? "\nFor this setup only, verify the task is enabled, its next Beijing run and target page. On success reply with only the private page URL (https://chatgpt.com/space/page_ followed by its real ID), plain text on one line. On failure or duplicate, explain the reason without a URL."
+            : "\n仅本次创建时，核实任务已启用、下次北京时间和目标页面。成功时只回复一行真实的私人页面链接（https://chatgpt.com/space/page_ 后接实际 ID），使用纯文本。失败或重复时只说明原因，不返回链接。";
+        return setup + DigestFields.taskPrompt(title,target,spec,custom,schedule,instructions,limits,english) + receipt;
     }
 }

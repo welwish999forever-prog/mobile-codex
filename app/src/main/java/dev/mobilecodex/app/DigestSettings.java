@@ -20,6 +20,10 @@ public class DigestSettings extends Activity {
     private Spinner frequency;
     private TimePicker time;
     private boolean created;
+    private long pendingSince;
+    private boolean returning;
+    private AlertDialog bindingDialog;
+    private TextView pendingNote;
     private TextView preview;
     private DigestEditor editor;
     private boolean confirmedRemoval;
@@ -122,7 +126,16 @@ public class DigestSettings extends Activity {
         work.setHint(tr("任务说明（可选，如需查询的来源）", "Task details or sources (optional)"));
         scheduleForm.addView(work);
         form.addView(scheduleForm);
-        Button task = button(tr("保存并新建 GPT 定时任务", "Save and create GPT schedule"),v -> save(true));
+        Button task = button(tr("新建 · 复制指令并打开 ChatGPT", "New · Copy request and open ChatGPT"),v -> save(true));
+        pendingNote=new TextView(this);
+        pendingNote.setText(tr("在 ChatGPT 新对话中粘贴并发送。创建完成后，复制回复中的页面链接并切回此处确认绑定。",
+            "Paste and send in a new chat. Copy the returned page link and switch back to confirm the page."));
+        form.addView(pendingNote);
+        Button paste=button(tr("从剪贴板绑定页面","Bind page from clipboard"),v -> showBindingDialog(true));
+        if (state!=null) {
+            pendingSince=state.getLong("pendingSince");
+            returning=state.getBoolean("returning");
+        }
         TextView note = new TextView(this);
         note.setText(tr("首次在内置页面登录并读取成功后开始后台刷新。通知使用权可读取全部通知，仅原版通知模式需要。", "Background updates start after the first successful page read. Notification mode requires access to all notifications."));
         form.addView(note);
@@ -134,6 +147,8 @@ public class DigestSettings extends Activity {
             boolean page = custom.isChecked();
             task.setVisibility(page || DigestFilter.daily(value(key)) ? View.VISIBLE : View.GONE);
             scheduleForm.setVisibility(task.getVisibility());
+            pendingNote.setVisibility(task.getVisibility());
+            paste.setVisibility(task.getVisibility());
             bind.setVisibility(page ? View.VISIBLE : View.GONE);
             taskLink.setVisibility(bind.getVisibility());
             editor.setVisibility(page ? View.VISIBLE : View.GONE);
@@ -161,6 +176,8 @@ public class DigestSettings extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("advanced",manual.getVisibility()==View.VISIBLE);
+        state.putLong("pendingSince",pendingSince);
+        state.putBoolean("returning",returning || pendingSince>0);
         editor.saveDraft(state);
         state.putString("sample",sample);
         state.putString("source",source);
@@ -197,19 +214,13 @@ public class DigestSettings extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
-        if ((request==22 || request==23) && result==RESULT_OK && data!=null) {
+        if (request==23 && result==RESULT_OK && data!=null) {
             String page=data.getStringExtra("link");
             if (!DigestPage.valid(page)) return;
             url.setText(page);
-            if (request==22) {
-                created=true;
-                taskLink.setText(data.getStringExtra("taskLink"));
-                message(tr("ChatGPT 已回复创建确认，下次运行 ", "ChatGPT confirmed. Next run: ")+data.getStringExtra("next"));
-                save(false);
-            } else {
-                showPreview();
-                message(tr("已填入页面链接，核对后保存卡片", "Page filled in. Check it and save the card."));
-            }
+            pendingSince=0;
+            showPreview();
+            message(tr("已填入页面链接，核对后保存卡片", "Page filled in. Check it and save the card."));
             return;
         }
         if (request!=21 || result!=RESULT_OK || data==null) return;
@@ -264,6 +275,129 @@ public class DigestSettings extends Activity {
                 text=tr("页面字段或正文与配置不符，请核对名称、顺序和内容", "Check the page keywords, order and value lengths");
             preview.setText(value(title)+"\n"+text);
         } catch (IllegalArgumentException e) { preview.setText(validationMessage(e)); }
+    }
+
+    private void launchChat(String request) {
+        ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+        try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("WelWish",request));
+        } catch (SecurityException denied) {
+            message(tr("无法复制指令，请检查剪贴板权限","Check clipboard access and try again."));
+            return;
+        }
+        pendingNote.setText(tr("等待绑定。复制回复的页面链接后返回，在弹窗中确认绑定。",
+            "Waiting for a page. Copy the reply link and return. Confirm the page in the dialog."));
+        pendingSince=System.currentTimeMillis();
+        returning=false;
+        Intent open=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://chatgpt.com/"));
+        try {
+            startActivity(open.setPackage("com.openai.chatgpt"));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            try {
+                startActivity(open.setPackage(null));
+            } catch (ActivityNotFoundException | SecurityException missing) {
+                message(tr("指令已复制，请手动打开 ChatGPT","Request copied. Open ChatGPT manually."));
+            }
+        }
+    }
+
+    @Override protected void onPause() {
+        if (pendingSince>0) returning=true;
+        if (bindingDialog!=null) bindingDialog.dismiss();
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        checkReturn();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) checkReturn();
+    }
+
+    private void checkReturn() {
+        if (!returning || pendingSince==0 || !hasWindowFocus() || isFinishing()) return;
+        pendingNote.postDelayed(() -> {
+            if (returning && pendingSince>0 && hasWindowFocus()) showBindingDialog(false);
+        },250);
+    }
+
+    private void showBindingDialog(boolean explicit) {
+        if (isFinishing() || isDestroyed() || bindingDialog!=null) return;
+        returning=false;
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad=(int)(20*getResources().getDisplayMetrics().density);
+        box.setPadding(pad,pad,pad,0);
+        TextView label=new TextView(this);
+        label.setText(value(title));
+        box.addView(label);
+        EditText address=new EditText(this);
+        address.setHint(tr("粘贴 ChatGPT 私人页面链接","Paste the private ChatGPT page URL"));
+        address.setMaxLines(4);
+        address.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(address);
+        Button refresh=new Button(this);
+        refresh.setText(tr("重新读取剪贴板","Read clipboard again"));
+        box.addView(refresh);
+        refresh.setOnClickListener(v -> fillPage(address,true));
+        bindingDialog=new AlertDialog.Builder(this)
+            .setTitle(tr("绑定页面","Bind page"))
+            .setView(box)
+            .setNegativeButton(tr("稍后绑定","Later"),null)
+            .setPositiveButton(tr("确认绑定","Confirm binding"),null)
+            .setOnDismissListener(dialog -> bindingDialog=null)
+            .create();
+        bindingDialog.setOnShowListener(d -> {
+            AlertDialog dialog=(AlertDialog)d;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String page=DigestBinding.pageFromClipboard(value(address),value(url));
+                if (page==null) {
+                    address.setError(tr("请检查页面链接是否有效且与卡片地址一致","Check the private page URL and card address."));
+                    return;
+                }
+                if (!value(taskLink).isEmpty()) {
+                    message(tr("已有任务链接，请使用匹配已有任务。","Use Find page for existing task for the linked task."));
+                    return;
+                }
+                pendingSince=0;
+                url.setText(page);
+                dialog.dismiss();
+                created=true;
+                save(false);
+                created=false;
+            });
+            address.postDelayed(() -> {
+                if (dialog.isShowing() && value(address).isEmpty()) fillPage(address,explicit);
+            },300);
+        });
+        bindingDialog.show();
+    }
+
+    private void fillPage(EditText address,boolean explicit) {
+        String page=null;
+        try {
+            ClipData clip=getSystemService(ClipboardManager.class).getPrimaryClip();
+            if (clip!=null && clip.getItemCount()==1) {
+                ClipData.Item item=clip.getItemAt(0);
+                CharSequence text=item.getText();
+                if (text==null && item.getUri()!=null) text=item.getUri().toString();
+                String raw=text==null ? "" : text.toString();
+                page=explicit ? DigestBinding.pageFromClipboard(raw,value(url))
+                    : DigestBinding.copiedPage(raw,value(url),pendingSince,clip.getDescription().getTimestamp());
+            }
+        } catch (SecurityException denied) {
+            address.setError(tr("剪贴板不可用，请粘贴链接","Clipboard unavailable. Paste the link."));
+            return;
+        }
+        if (page!=null) {
+            address.setText(page);
+            address.setError(null);
+        } else if (explicit) {
+            address.setError(tr("未读取到匹配的私人页面链接，请粘贴链接","No matching private page URL. Paste the link."));
+        }
     }
 
     private void save(boolean createTask) {
@@ -333,9 +467,7 @@ public class DigestSettings extends Activity {
             String instructions = value(work);
             if (instructions.isEmpty()) instructions = tr("按卡片名称和关键字核查当天信息，无法确认时填待核实。",
                 "Check today's facts for the card title and keywords. Use 待核实 when unknown.");
-            startActivityForResult(new Intent(this,DigestTask.class).putExtra("title",value(title))
-                .putExtra("link",link).putExtra("spec",spec).putExtra("limits",limits).putExtra("custom",page)
-                .putExtra("schedule",schedule).putExtra("instructions",instructions),22);
+            launchChat(DigestBinding.request(value(title),link,spec,page,schedule,instructions,limits,english()));
             return;
         }
         SharedPreferences.Editor edit=prefs.edit();
@@ -353,6 +485,7 @@ public class DigestSettings extends Activity {
         if (!value(manual).isEmpty()) edit.putBoolean("page",false).putBoolean("manual",true)
             .putString("body",value(manual)).putLong("time",System.currentTimeMillis());
         edit.apply();
+        if (created) message(tr("页面已绑定，卡片已保存","Page linked and card saved"));
         if (!page) DigestListener.refresh(this);
         DigestWidget.draw(this,id);
         if (value(manual).isEmpty()) DigestPageJob.schedule(this,id);
