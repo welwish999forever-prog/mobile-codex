@@ -22,7 +22,20 @@ final class DigestBinding {
 
     static String copiedPage(String text,String expected,long started,long copied) {
         if (started<=0 || copied<=started || text==null) return null;
-        String link=text.trim();
+        return pageFromClipboard(text,expected);
+    }
+
+    static String pageFromClipboard(String text,String expected) {
+        if (text==null || text.length()>4096) return null;
+        String link=text.replace("\u200B","").replace("\uFEFF","").trim();
+        if (link.startsWith("<") && link.endsWith(">")) link=link.substring(1,link.length()-1);
+        if (link.startsWith("[") && link.endsWith(")")) {
+            int split=link.indexOf("](");
+            if (split<1 || link.indexOf("](",split+2)>=0) return null;
+            String label=link.substring(1,split);
+            link=link.substring(split+2,link.length()-1);
+            if (label.contains("://") && !label.equals(link)) return null;
+        }
         if (!link.matches("https://chatgpt[.]com/space/page_[A-Za-z0-9_-]{8,}/?(?:[?#][^\\s]*)?")) return null;
         String page=link.split("[?#]",2)[0].replaceFirst("/$","");
         if (!expected.isEmpty() && !page.equals(expected.replaceFirst("/$",""))) return null;

@@ -106,6 +106,12 @@ public class DigestFilterTest {
         assertEquals(page,DigestBinding.copiedPage(page+"/?x=1","",10,11));
         assertEquals(page,DigestBinding.copiedPage(page,page+"/",10,11));
         assertNull(DigestBinding.copiedPage(page,"",10,9));
+        assertNull(DigestBinding.copiedPage(page,"",10,0));
+        assertEquals(page,DigestBinding.pageFromClipboard(page,""));
+        assertEquals(page,DigestBinding.copiedPage("[Page]("+page+")","",10,11));
+        assertEquals(page,DigestBinding.copiedPage("<"+page+">","",10,11));
+        assertNull(DigestBinding.pageFromClipboard("["+page+"2]("+page+")",""));
+        assertNull(DigestBinding.pageFromClipboard(page+" "+page,""));
         assertNull(DigestBinding.copiedPage(page,"",0,11));
         assertNull(DigestBinding.copiedPage(page,page+"2",10,11));
         assertNull(DigestBinding.copiedPage("https://chatgpt.com/c/abc","",10,11));

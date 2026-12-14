@@ -22,6 +22,7 @@ public class DigestSettings extends Activity {
     private boolean created;
     private long pendingSince;
     private boolean returning;
+    private int readGeneration;
     private TextView pendingNote;
     private TextView preview;
     private DigestEditor editor;
@@ -130,6 +131,7 @@ public class DigestSettings extends Activity {
         pendingNote.setText(tr("在 ChatGPT 新对话中粘贴并发送。创建完成后，复制回复中的页面链接并切回此处自动绑定。",
             "Paste and send in a new chat. Copy the returned page link and switch back to bind automatically."));
         form.addView(pendingNote);
+        Button paste=button(tr("从剪贴板绑定页面","Bind page from clipboard"),v -> readPage(true,0,++readGeneration));
         if (state!=null) {
             pendingSince=state.getLong("pendingSince");
             returning=state.getBoolean("returning");
@@ -146,6 +148,7 @@ public class DigestSettings extends Activity {
             task.setVisibility(page || DigestFilter.daily(value(key)) ? View.VISIBLE : View.GONE);
             scheduleForm.setVisibility(task.getVisibility());
             pendingNote.setVisibility(task.getVisibility());
+            paste.setVisibility(task.getVisibility());
             bind.setVisibility(page ? View.VISIBLE : View.GONE);
             taskLink.setVisibility(bind.getVisibility());
             editor.setVisibility(page ? View.VISIBLE : View.GONE);
@@ -282,6 +285,8 @@ public class DigestSettings extends Activity {
             message(tr("无法复制指令，请检查剪贴板权限","Check clipboard access and try again."));
             return;
         }
+        pendingNote.setText(tr("等待绑定。复制回复的页面链接后返回，若未自动绑定请点下方按钮。",
+            "Waiting for a page. Copy the reply link and return. If needed, use the button below."));
         pendingSince=System.currentTimeMillis();
         returning=false;
         Intent open=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://chatgpt.com/"));
@@ -296,33 +301,70 @@ public class DigestSettings extends Activity {
         }
     }
 
-    @Override protected void onStop() {
+    @Override protected void onPause() {
         if (pendingSince>0) returning=true;
-        super.onStop();
+        readGeneration++;
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        checkReturn();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused || !returning || pendingSince==0 || isFinishing()) return;
-        returning=false;
-        ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+        if (focused) checkReturn();
+    }
+
+    private void checkReturn() {
+        if (!returning || pendingSince==0 || !hasWindowFocus() || isFinishing()) return;
+        int generation=++readGeneration;
+        pendingNote.postDelayed(() -> readPage(false,0,generation),250);
+    }
+
+    private void readPage(boolean explicit,int attempt,int generation) {
+        if (generation!=readGeneration || isFinishing() || isDestroyed()) return;
+        if (!explicit && (!returning || pendingSince==0)) return;
+        String page=null;
+        String failure=tr("请复制 ChatGPT 回复的私人页面链接，再点「从剪贴板绑定页面」。",
+            "Copy the private page URL from the reply, then tap Bind page from clipboard.");
         try {
-            ClipData clip=clipboard.getPrimaryClip();
-            if (clip==null || clip.getItemCount()!=1) return;
-            ClipData.Item item=clip.getItemAt(0);
-            CharSequence text=item.getText();
-            if (text==null && item.getUri()!=null) text=item.getUri().toString();
-            if (text==null) return;
-            String page=DigestBinding.copiedPage(text.toString(),value(url),
-                pendingSince,clip.getDescription().getTimestamp());
-            if (page==null || !value(taskLink).isEmpty()) return;
-            pendingSince=0;
-            url.setText(page);
-            created=true;
-            save(false);
+            ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+            ClipData clip=hasWindowFocus() ? clipboard.getPrimaryClip() : null;
+            if (clip!=null && clip.getItemCount()==1) {
+                ClipData.Item item=clip.getItemAt(0);
+                CharSequence text=item.getText();
+                if (text==null && item.getUri()!=null) text=item.getUri().toString();
+                String raw=text==null ? "" : text.toString();
+                long copied=clip.getDescription().getTimestamp();
+                page=explicit ? DigestBinding.pageFromClipboard(raw,value(url))
+                    : DigestBinding.copiedPage(raw,value(url),pendingSince,copied);
+                if (page==null && DigestBinding.pageFromClipboard(raw,"")!=null) {
+                    failure=!value(url).isEmpty() && DigestBinding.pageFromClipboard(raw,value(url))==null
+                        ? tr("复制的页面与已填地址不同，请核对页面链接。","The copied page differs from the entered URL. Check the page link.")
+                        : tr("无法确认复制时间，请点「从剪贴板绑定页面」。","Copy time unavailable or stale. Tap Bind page from clipboard.");
+                }
+            }
         } catch (SecurityException denied) {
-            message(tr("无法读取剪贴板，请手动粘贴页面链接","Clipboard unavailable. Paste the page link manually."));
+            failure=tr("无法读取剪贴板，请手动粘贴页面链接。","Clipboard unavailable. Paste the page link manually.");
         }
+        if (page==null && !explicit && attempt<3) {
+            pendingNote.postDelayed(() -> readPage(false,attempt+1,generation),500);
+            return;
+        }
+        returning=false;
+        if (page==null || !value(taskLink).isEmpty()) {
+            if (!value(taskLink).isEmpty()) failure=tr("已有任务链接，请使用匹配已有任务。","Use Find page for existing task for the linked task.");
+            pendingNote.setText(failure);
+            message(failure);
+            return;
+        }
+        pendingSince=0;
+        url.setText(page);
+        created=true;
+        save(false);
+        created=false;
     }
 
     private void save(boolean createTask) {
