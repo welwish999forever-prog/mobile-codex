@@ -162,7 +162,7 @@
       if(agent.id!=='local')box.append(field(t('추론'),effort),field(t('권한'),mode),field(t('승인 방식'),approval));
       else box.append(el('small',t('로컬 모델은 대화 전용입니다.'),'muted'));
       box.append(field(t('캐릭터'),character));
-      if (info.state && info.state !== 'ready') box.append(el('p', t(PROVIDER_STATE[info.state] || '확인 전') + (info.reason ? ' · ' + info.reason : ''), 'agent-warning'), btn(t('계정 연결'), openAccounts));
+      if (info.state && info.state !== 'ready') box.append(el('p', t(PROVIDER_STATE[info.state] || '확인 전') + (info.reason ? ' · ' + providerReason(info.reason) : ''), 'agent-warning'), btn(t('계정 연결'), openAccounts));
       box.append(remove);
       return box;
     }
@@ -266,10 +266,16 @@
           reset:u.resetText ? t('재설정 {time}', {time:String(u.resetText)}) : t('초기화 시각 확인 불가'), duration};
       });
     }
+    function providerReason(reason) {
+      const failure = /^CLI 확인에 실패했습니다\s*\((-?\d+)\)\.\s*Linux 도구를 설치\s*[·ㆍ]\s*활성화해 주세요\.$/.exec(reason.trim());
+      if (failure) return t('CLI 확인에 실패했습니다 ({code}). Linux 도구를 설치·활성화해 주세요.', {code:failure[1]});
+      return window.MobileCodexLocale.statusLabel(reason);
+    }
+
     function renderAccounts() { for (const [id, ui] of accountCards) {
       const info = catalog.find(c => c.id === id) || {}, progress = setupState(id), name = accountName(id);
       ui.status.textContent = t(progress.running ? (progress.action === 'install' ? '설치 중…' : '로그인 진행 중…') : PROVIDER_STATE[info.state] || '확인 전');
-      ui.detail.textContent = info.reason || info.version || t('설치 및 로그인 상태를 확인해 주세요.');
+      ui.detail.textContent = (info.reason && providerReason(info.reason)) || info.version || t('설치 및 로그인 상태를 확인해 주세요.');
       // The card already names the provider; the button says only what it does.
       ui.login.textContent = t(progress.running ? '진행 보기' : info.state === 'ready' ? '다시 로그인' : '로그인');
       ui.login.setAttribute('aria-label', name + ' ' + ui.login.textContent);

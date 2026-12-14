@@ -48,12 +48,32 @@ final class DigestFields {
             String[] parts = line.split("=",2);
             String key = parts[0].trim();
             String label = parts.length == 2 ? parts[1].trim() : key;
-            if (key.isEmpty() || label.isEmpty() || key.matches(".*[：:【】|｜].*") || result.containsKey(key))
+            if (key.isEmpty() || label.isEmpty() || key.matches("(?s).*[：:【】|｜\\r\\x0B\\f\\x1C-\\x1E\\x85\\u2028\\u2029].*") || result.containsKey(key))
                 throw new IllegalArgumentException("请检查空白、重复字段或特殊符号");
             result.put(key,label);
         }
         return result;
     }
+
+    static boolean matchesConfig(String body, String spec) {
+        List<String> keys = new ArrayList<>(selection(spec).keySet());
+        String[] lines = body.split("\\r?\\n", -1);
+        if (lines.length != keys.size()) return false;
+        for (int i = 0; i < lines.length; i++) {
+            int colon = lines[i].indexOf('：');
+            if (colon < 1 || !lines[i].substring(0, colon).equals(keys.get(i))) return false;
+            String value = lines[i].substring(colon + 1).trim();
+            if (value.isEmpty() || value.codePointCount(0, value.length()) > 70
+                    || value.matches("(?s).*[|｜【】\\r\\x0B\\f\\x1C-\\x1E\\x85\\u2028\\u2029].*")
+                    || value.contains("://") || WEB_LINK.matcher(value).find()) return false;
+        }
+        return true;
+    }
+
+    private static final Pattern WEB_LINK = Pattern.compile(
+        "(?i)(?<![a-z0-9_.-])(?:www\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}"
+        + "|(?:[a-z0-9-]+\\.)+(?:com|net|org|edu|gov|ac|cn|uk|jp|de|eu|io|ai|co|info|me|dev|app|xyz))"
+        + "(?![a-z0-9_-]|\\.[a-z0-9])");
 
     static String display(String body, String spec) {
         Map<String,String> values = rows(body);
@@ -69,7 +89,7 @@ final class DigestFields {
 
     static String taskPrompt(String title, String url, String spec, boolean custom, String schedule, String instructions) {
         String format = custom ? template(spec) :
-            "使用 $generate-daily-card 的保研兼容格式生成一行【保研日报 YYYY-MM-DD】政策：待核实｜任务：待核实【完】";
+            "使用 $generate-daily-card 的保研兼容格式，固定2个字段，依次为政策、任务，每项最多18个字符，禁止换行、链接、竖线和正文内的【】。生成一行【保研日报 YYYY-MM-DD】政策：待核实｜任务：待核实【完】";
         return "请在 ChatGPT 创建并启用一个定时任务「"+title+"」，北京时间 "+schedule+
             "（Asia/Shanghai）。先检查同一页面和主题是否已有任务，已有时请提示我，避免重复创建。\n"+
             "请将以下执行要求完整写入定时任务，确保每次运行都执行：\n"+instructions+
@@ -83,7 +103,10 @@ final class DigestFields {
     static String template(String spec) {
         Map<String,String> selected = selection(spec);
         if (selected.isEmpty()) throw new IllegalArgumentException("请先填写字段名");
-        StringBuilder text = new StringBuilder("用 $generate-daily-card 按北京时间生成当天的桌面摘要，替换日期与各字段的值。每项独占一行，保留字段名称和顺序。核查未完成写待核实。\n【桌面摘要 YYYY-MM-DD】");
+        StringBuilder text = new StringBuilder("用 $generate-daily-card 按北京时间生成当天的桌面摘要，替换日期与各字段的值。字段总数为 " + selected.size() + "，字段区必须恰好有 " + selected.size() +
+            " 行，逐行照录下列字段名和顺序，不增删、合并或重排。用全角冒号分隔字段名和正文。" +
+            "正文每项最多70个字符，不含换行、链接、竖线或【】。缺少事实或核查未完成填待核实。" +
+            "仅输出纯文本摘要块，块内无空行、说明或代码围栏。\n【桌面摘要 YYYY-MM-DD】");
         for (String key : selected.keySet()) text.append("\n").append(key).append("：待核实");
         return text.append("\n【完】").toString();
     }

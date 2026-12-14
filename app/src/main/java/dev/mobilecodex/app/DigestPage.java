@@ -139,6 +139,11 @@ public final class DigestPage extends Activity {
             if (preview != null) { preview.accept(body); return; }
             SharedPreferences s=DigestWidget.prefs(context,id);
             if (url.equals(s.getString("url","")) && DigestWidget.usesPage(s) && custom == s.getBoolean("custom",false)) {
+                if (custom && body != null && s.getBoolean("strict",false)
+                        && !DigestFields.matchesConfig(body,s.getString("fields",""))) {
+                    problem = "页面字段或正文与配置不符，请检查字段和顺序";
+                    body = null;
+                }
                 if (body!=null) {
                     s.edit().remove("problem").putBoolean("pageSync",true).putString("body",body).putLong("time",System.currentTimeMillis())
                         .putBoolean("page",true).putBoolean("manual",false).putBoolean("pageMiss",false).apply();

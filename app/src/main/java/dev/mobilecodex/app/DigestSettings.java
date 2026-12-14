@@ -15,7 +15,7 @@ public class DigestSettings extends Activity {
     private LinearLayout form;
     private EditText title, url, fields, key, manual;
     private TextView preview;
-    private CheckBox custom;
+    private CheckBox custom, strict;
     private String sample = "", source = "";
     private long sampled;
 
@@ -41,11 +41,36 @@ public class DigestSettings extends Activity {
         form.addView(custom);
         key = input("原版通知关键词（保研卡填“保研”）",oldKey,1);
         TextView hint = new TextView(this);
-        hint.setText("每行一个字段，按行排列。写“报名截止日期=截止”可改显示名。留空显示全部。");
         hint.setPadding(0,pad,0,0);
         form.addView(hint);
         fields = input("今日推进\n待确认\n报名截止日期=截止",prefs.getString("fields",""),6);
         fields.setMinLines(3);
+        TextView count = new TextView(this);
+        form.addView(count);
+        Runnable countFields = () -> {
+            if (!custom.isChecked()) {
+                count.setText(DigestFilter.daily(value(key)) ? "保研日报共 2 个字段，每项正文最多 18 个字符" : "");
+                return;
+            }
+            try {
+                int size = DigestFields.selection(value(fields)).size();
+                count.setText((size == 0 ? "显示全部字段" : "已配置 " + size + " 个字段") + "，每项正文最多 70 个字符");
+            } catch (IllegalArgumentException error) {
+                count.setText(error.getMessage());
+            }
+        };
+        android.text.TextWatcher counter = new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(android.text.Editable s) { countFields.run(); }
+        };
+        fields.addTextChangedListener(counter);
+        key.addTextChangedListener(counter);
+        strict = new CheckBox(this);
+        strict.setId(502);
+        strict.setText("严格核对页面字段数量、名称和顺序（仅显示部分字段时请关闭）");
+        strict.setChecked(prefs.getBoolean("strict",false));
+        form.addView(strict);
         Button read = button("从页面读取并选择字段",v -> {
             String link = value(url);
             if (!DigestPage.valid(link)) { message("请填写 ChatGPT Space 页面链接"); return; }
@@ -80,12 +105,17 @@ public class DigestSettings extends Activity {
         Runnable mode = () -> {
             boolean page = custom.isChecked();
             task.setVisibility(page || DigestFilter.daily(value(key)) ? View.VISIBLE : View.GONE);
+            countFields.run();
+            strict.setVisibility(page ? View.VISIBLE : View.GONE);
+            hint.setText(page ? "每行一个字段，按顺序填写。用“报名截止日期=截止”设置显示别名。留空显示全部。"
+                : "每行一个字段，留空显示全部。保研日报按政策、任务排列。");
             key.setVisibility(page ? View.GONE : View.VISIBLE);
             access.setVisibility(page ? View.GONE : View.VISIBLE);
             read.setVisibility(page ? View.VISIBLE : View.GONE);
             template.setVisibility(read.getVisibility());
             showPreview();
         };
+        strict.setOnCheckedChangeListener((v,checked) -> showPreview());
         custom.setOnCheckedChangeListener((v,checked) -> mode.run());
         if (state!=null) {
             sample=state.getString("sample","");
@@ -170,6 +200,9 @@ public class DigestSettings extends Activity {
             String text=DigestFields.display(body,value(fields));
             if (body.isEmpty()) text="尚未读取当天页面";
             if (!value(manual).isEmpty()) text=value(manual);
+            if (custom.isChecked() && strict.isChecked() && !body.isEmpty() && value(manual).isEmpty()
+                    && !DigestFields.matchesConfig(body,value(fields)))
+                text="页面字段或正文与配置不符，请核对名称、顺序和内容";
             preview.setText(value(title)+"\n"+text);
         } catch (IllegalArgumentException e) { preview.setText(e.getMessage()); }
     }
@@ -195,11 +228,20 @@ public class DigestSettings extends Activity {
                 if (spec.isEmpty()) { message("请先填写字段或从页面读取字段"); return; }
             }
         }
+        boolean check = page && strict.isChecked();
+        if (createTask && page) {
+            try { DigestFields.template(spec); }
+            catch (IllegalArgumentException error) { message(error.getMessage()); return; }
+        }
+        if (check && spec.isEmpty()) { message("严格核对需要先填写字段"); return; }
+        if (check && hasSample() && !DigestFields.matchesConfig(sample,spec)) {
+            message("页面与配置不符，请核对字段或关闭严格核对后选择部分字段"); return;
+        }
         SharedPreferences.Editor edit=prefs.edit();
         if (!link.equals(prefs.getString("url","")) || !word.equals(prefs.getString("key",""))
                 || page!=prefs.getBoolean("custom",false)) edit.clear();
         edit.putBoolean("custom",page).putString("key",word).putString("url",link)
-            .putString("title",value(title)).putString("fields",value(fields));
+            .putString("title",value(title)).putString("fields",check ? spec : value(fields)).putBoolean("strict",check);
         if (hasSample()) edit.putBoolean("pageSync",true).putBoolean("page",true)
             .putBoolean("manual",false).putString("body",sample).putLong("time",sampled).remove("problem");
         if (!value(manual).isEmpty()) edit.putBoolean("page",false).putBoolean("manual",true)

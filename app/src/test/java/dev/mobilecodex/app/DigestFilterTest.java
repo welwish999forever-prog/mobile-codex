@@ -52,4 +52,23 @@ public class DigestFilterTest {
         assertTrue(DigestFields.taskPrompt("保研","demo","",false,"每周一 09:00","查公告")
             .contains("【保研日报 YYYY-MM-DD】"));
     }
+    @Test public void strictDailyCardProtocol() {
+        for (int n : new int[]{1,2,3,5,10,50}) {
+            java.util.List<String> fields = new java.util.ArrayList<>();
+            for (int i=0;i<n;i++) fields.add("项目"+i+"=显示"+i);
+            String spec = String.join("\n",fields);
+            String prompt = DigestFields.template(spec);
+            assertTrue(prompt.contains("正文每项最多70个字符"));
+            assertTrue(prompt.contains("恰好有 "+n+" 行"));
+            String page = prompt.replace("YYYY-MM-DD","2026-12-14").replace("待核实","时间：18:00");
+            String body = DigestFields.extract(page,now);
+            assertTrue(DigestFields.matchesConfig(body,spec));
+            assertTrue(DigestFields.display(body,spec).startsWith("显示0：时间：18:00"));
+            assertFalse(DigestFields.matchesConfig(body+"\n项目0：重复",spec));
+        }
+        for (String invalid : new String[]{"甲：值","乙：值\n甲：值","甲：值\n甲：值",
+                "甲：值\n乙：www.example.com","甲：值\n乙：换\u2028行","甲：值\n乙："+"数".repeat(71)})
+            assertFalse(DigestFields.matchesConfig(invalid,"甲\n乙"));
+        assertTrue(DigestFields.matchesConfig("甲："+"🧪".repeat(70),"甲"));
+    }
 }
