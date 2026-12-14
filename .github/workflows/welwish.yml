@@ -38,7 +38,7 @@ jobs:
       - name: Build and test ARM64
         run: |
           python3 tools/welwish-prepare.py
-          bash gradlew assembleRelease :app:testReleaseUnitTest --tests '*UpdateCatalogTest' --tests '*AppUpdatesTest' --tests '*LinuxCodexRuntimeTest' --tests '*AppLanguageTest' --tests '*ChatIconAssetTest.all75CodePetEmotesAnd32CompatibilityAliasesOpen'
+          bash gradlew assembleRelease :app:testReleaseUnitTest --tests '*DigestFilterTest' --tests '*UpdateCatalogTest' --tests '*AppUpdatesTest' --tests '*LinuxCodexRuntimeTest' --tests '*AppLanguageTest' --tests '*ChatIconAssetTest.all75CodePetEmotesAnd32CompatibilityAliasesOpen'
       - name: Test on-device APK generator
         run: |
           d=$(mktemp -d)

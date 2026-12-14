@@ -54,12 +54,20 @@ public class DigestListener extends NotificationListenerService {
             if (lines != null) text = android.text.TextUtils.join("\n", lines);
         }
         if (text.isEmpty()) text = b.getCharSequence(Notification.EXTRA_SUB_TEXT, "").toString();
-        String combined = title + " " + text;
+        long now = System.currentTimeMillis();
         for (int id : DigestWidget.ids(this)) {
             SharedPreferences s = DigestWidget.prefs(this, id);
             String key = s.getString("key", "");
             if (key.isEmpty() || !android.text.format.DateUtils.isToday(item.getPostTime())) continue;
-            if (!combined.contains(key)) {
+            DigestWidget.clearInvalidDigest(s);
+            String preview = DigestFilter.match(key, title, text, now);
+            if (preview == null && DigestFilter.daily(key)) {
+                preview = DigestFilter.match(key, title, b.getCharSequence(Notification.EXTRA_TEXT, "").toString(), now);
+                CharSequence[] lines = b.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+                if (preview == null && lines != null)
+                    preview = DigestFilter.match(key, title, android.text.TextUtils.join("\n", lines), now);
+            }
+            if (preview == null) {
                 if (item.getPostTime() > s.getLong("seen", 0)) {
                     s.edit().putLong("seen", item.getPostTime()).apply();
                     DigestWidget.draw(this, id);
@@ -67,7 +75,6 @@ public class DigestListener extends NotificationListenerService {
                 continue;
             }
             if (item.getPostTime() < s.getLong("time", 0)) continue;
-            String preview = text.trim().isEmpty() ? title : text;
             if (item.getPostTime() == s.getLong("time", 0) && preview.equals(s.getString("body", ""))) continue;
             s.edit().putBoolean("manual", false).putString("body", preview.substring(0, Math.min(500, preview.length())))
                 .putLong("time", item.getPostTime()).apply();

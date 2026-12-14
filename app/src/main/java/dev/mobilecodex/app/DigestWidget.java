@@ -31,9 +31,18 @@ public class DigestWidget extends AppWidgetProvider {
         for (int id : ids) prefs(c, id).edit().clear().apply();
     }
 
+    static void clearInvalidDigest(SharedPreferences s) {
+        String key = s.getString("key", "");
+        if (DigestFilter.daily(key) && !s.getBoolean("manual", false) && s.contains("body")
+            && DigestFilter.match(key, "", s.getString("body", ""), System.currentTimeMillis()) == null) {
+            s.edit().remove("body").remove("time").apply();
+        }
+    }
+
     static void draw(Context c, int id) {
         AppWidgetManager manager = AppWidgetManager.getInstance(c);
         SharedPreferences s = prefs(c, id);
+        clearInvalidDigest(s);
         String url = s.getString("url", "");
         long time = s.getLong("time", 0);
         boolean enabled = c.getSystemService(NotificationManager.class)
@@ -49,10 +58,13 @@ public class DigestWidget extends AppWidgetProvider {
         boolean seen = android.text.format.DateUtils.isToday(s.getLong("seen", 0));
         String status;
         if (url.isEmpty()) status = c.getString(R.string.digest_start);
-        else if (today && (enabled || manual)) status = s.getString("body", "");
+        else if (today && (enabled || manual)) {
+            status = s.getString("body", "");
+            if (!manual && DigestFilter.daily(s.getString("key", ""))) status = status.replaceFirst("^保研 [0-9]{2}/[0-9]{2} ", "");
+        }
         else if (!enabled) status = zh ? "请在设置中开启通知使用权" : c.getString(R.string.digest_off);
         else if (!DigestListener.connected()) status = zh ? "通知服务未连接，点设置重新连接" : "Listener offline. Open setup to reconnect.";
-        else if (seen) status = zh ? "已收到 ChatGPT 通知，未匹配关键词。点卡片看日报" : "No keyword match. Tap for the report.";
+        else if (seen) status = zh ? "今日未匹配到日报，点卡片查看页面" : "No keyword match. Tap for the report.";
         else status = zh ? "今日未收到摘要，点卡片看日报" : "No digest received today. Tap for the report.";
         v.setTextViewText(R.id.digest_body, status);
         if (zh) v.setTextViewText(R.id.digest_edit, "设置");
