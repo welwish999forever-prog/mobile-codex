@@ -23,7 +23,7 @@ jobs:
           bash gradlew assembleRelease :app:testReleaseUnitTest --tests '*DigestFilterTest' --tests '*AppUpdatesTest' --tests '*AppLanguageTest'
       - name: Sign preview with existing app key
         env:
-          MOBILE_CODEX_SIGNING_JSON: ${{ secrets.MOBILE_CODEX_SIGNING_JSON }}
+          MOBILE_CODEX_SIGNING_JSON: ${{ secrets.WELWISH_SIGNING_JSON }}
         run: |
           set -euo pipefail
           python3 tools/sign_ci_apk.py --check-config
