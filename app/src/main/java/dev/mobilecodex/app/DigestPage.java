@@ -19,7 +19,8 @@ public final class DigestPage extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         int id = getIntent().getIntExtra("id",-1);
-        String url = DigestWidget.prefs(this,id).getString("url","");
+        String preview = getIntent().getStringExtra("preview");
+        String url = preview != null ? preview : DigestWidget.prefs(this,id).getString("url","");
         if (id < 0 || !valid(url)) { finish(); return; }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -34,6 +35,13 @@ public final class DigestPage extends Activity {
         box.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(box);
         reader = new Reader(web,id,url,true,() -> {});
+        if (preview != null) {
+            reader.preview = body -> {
+                if (body != null) setResult(RESULT_OK,new Intent().putExtra("body",body).putExtra("url",url));
+                else Toast.makeText(this,reader.problem,Toast.LENGTH_LONG).show();
+                finish();
+            };
+        }
         reload.setOnClickListener(v -> reader.start());
         reader.start();
     }
@@ -58,6 +66,9 @@ public final class DigestPage extends Activity {
         final Runnable done;
         final Handler handler = new Handler(Looper.getMainLooper());
         int generation;
+        java.util.function.Consumer<String> preview;
+        String problem = "无法读取，请检查网络或登录状态";
+        boolean custom;
         Reader(WebView view,int id,String url,boolean visible,Runnable done) {
             this.web=view; this.context=view.getContext(); this.id=id;
             this.url=url; this.visible=visible; this.done=done;
@@ -88,6 +99,7 @@ public final class DigestPage extends Activity {
         void stop() { generation++; handler.removeCallbacksAndMessages(null); }
         void start() {
             stop();
+            custom = preview != null || DigestWidget.prefs(context,id).getBoolean("custom",false);
             int token=generation;
             handler.postDelayed(() -> finish(token,null),visible?120000:35000);
             web.loadUrl(url);
@@ -100,15 +112,22 @@ public final class DigestPage extends Activity {
                 handler.postDelayed(() -> poll(token),1500);
                 return;
             }
+            String pattern = custom ? DigestFields.BLOCK : DigestFilter.BLOCK;
             String script="(()=>{if(location.origin!=='https://chatgpt.com'||location.pathname.replace(/\\/$/,'')!=='"
                 +Uri.parse(url).getPath().replaceAll("/$","")
-                +"')return '';return ((document.body?.innerText||'').match(/"+DigestFilter.BLOCK+"/g)||[]).slice(0,8).join('\\n')})()";
+                +"')return '';const t=document.body?.innerText||'';return (t.match(/"+pattern+"/g)||[]).slice(0,8).join('\\n') || (t.includes('【桌面摘要')||t.includes('【保研日报')?'INVALID':'')})()";
             web.evaluateJavascript(script, raw -> {
                 if (generation!=token) return;
                 String body=null;
                 try {
                     Object text=new JSONTokener(raw).nextValue();
-                    if (text instanceof String) body=DigestFilter.fromPage((String)text,System.currentTimeMillis());
+                    if (text instanceof String source && !source.isEmpty()) {
+                        long now = System.currentTimeMillis();
+                        body = custom ? DigestFields.extract(source,now) : DigestFilter.fromPage(source,now);
+                        problem = source.equals("INVALID") || source.contains(DigestFields.date(now))
+                            ? "摘要格式异常，请检查字段和结束标记" : "今日摘要尚未更新";
+                        if (body == null && (!visible || (preview != null && !source.equals("INVALID")))) { finish(token,null); return; }
+                    }
                 } catch (Exception ignored) {}
                 if (body!=null) finish(token,body);
                 else handler.postDelayed(() -> poll(token),1500);
@@ -117,14 +136,15 @@ public final class DigestPage extends Activity {
         void finish(int token,String body) {
             if (token!=generation) return;
             stop();
+            if (preview != null) { preview.accept(body); return; }
             SharedPreferences s=DigestWidget.prefs(context,id);
-            if (url.equals(s.getString("url","")) && DigestFilter.daily(s.getString("key",""))) {
+            if (url.equals(s.getString("url","")) && DigestWidget.usesPage(s) && custom == s.getBoolean("custom",false)) {
                 if (body!=null) {
-                    s.edit().putBoolean("pageSync",true).putString("body",body).putLong("time",System.currentTimeMillis())
+                    s.edit().remove("problem").putBoolean("pageSync",true).putString("body",body).putLong("time",System.currentTimeMillis())
                         .putBoolean("page",true).putBoolean("manual",false).putBoolean("pageMiss",false).apply();
-                } else s.edit().putBoolean("pageMiss",true).apply();
+                } else s.edit().putString("problem",problem).putBoolean("pageMiss",true).apply();
                 DigestWidget.draw(context,id);
-                if (visible) Toast.makeText(context,body==null?"未读取到今日摘要，请检查登录状态或页面日期":"今日摘要已同步到桌面",Toast.LENGTH_SHORT).show();
+                if (visible) Toast.makeText(context,body==null?problem:"今日摘要已同步到桌面",Toast.LENGTH_SHORT).show();
             }
             done.run();
         }

@@ -58,7 +58,7 @@ public class DigestListener extends NotificationListenerService {
         for (int id : DigestWidget.ids(this)) {
             SharedPreferences s = DigestWidget.prefs(this, id);
             String key = s.getString("key", "");
-            if (key.isEmpty() || !android.text.format.DateUtils.isToday(item.getPostTime())) continue;
+            if (s.getBoolean("custom",false) || key.isEmpty() || !android.text.format.DateUtils.isToday(item.getPostTime())) continue;
             DigestWidget.clearInvalidDigest(s);
             if (s.getBoolean("page",false) && DigestFilter.current(s.getLong("time",0),now)) continue;
             String preview = DigestFilter.match(key, title, text, now);

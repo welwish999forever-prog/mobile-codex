@@ -30,4 +30,16 @@ public class DigestFilterTest {
         assertNull(DigestFilter.fromPage(line+line.replace("待核","待查"),now));
         assertFalse(DigestFilter.current(now-120000,now));
     }
+    @Test public void customDailyFields() {
+        String page="【桌面摘要 2026-12-14】\n- 今日推进：核对物料\n* 截止时间: 明天\n【完】";
+        assertTrue(java.util.regex.Pattern.compile(DigestFields.BLOCK).matcher(page).find());
+        String body=DigestFields.extract(page,now);
+        assertEquals("截止：明天\n今日推进：核对物料\n任务：页面未提供",
+            DigestFields.display(body,"截止时间=截止\n今日推进\n任务"));
+        assertNull(DigestFields.extract(page,now-120000));
+        assertNull(DigestFields.extract(page.replace("【完】",""),now));
+        assertEquals("截止时间：内容冲突，请查看原页",DigestFields.display(body+"\n截止时间：今天","截止时间"));
+        assertTrue(DigestFields.template("截止时间=截止").contains("截止时间：待核实"));
+        assertEquals("行动：今日无安排",DigestFields.display("保研 12/14 政策：无\n任务：今日无安排","任务=行动"));
+    }
 }

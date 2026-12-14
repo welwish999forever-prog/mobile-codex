@@ -31,9 +31,13 @@ public class DigestWidget extends AppWidgetProvider {
         for (int id : ids) prefs(c, id).edit().clear().apply();
     }
 
+    static boolean usesPage(SharedPreferences s) {
+        return s.getBoolean("custom",false) || DigestFilter.daily(s.getString("key",""));
+    }
+
     static void clearInvalidDigest(SharedPreferences s) {
         String key = s.getString("key", "");
-        if (DigestFilter.daily(key) && !s.getBoolean("manual", false) && s.contains("body")
+        if (!s.getBoolean("page",false) && !s.getBoolean("custom",false) && DigestFilter.daily(key) && !s.getBoolean("manual", false) && s.contains("body")
             && DigestFilter.match(key, "", s.getString("body", ""), System.currentTimeMillis()) == null) {
             s.edit().remove("body").remove("time").apply();
         }
@@ -50,10 +54,10 @@ public class DigestWidget extends AppWidgetProvider {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.digest_card);
         int width = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
         boolean small = width > 0 && width < 200;
-        v.setTextViewText(R.id.digest_title, s.getString("key", c.getString(R.string.digest_name)));
-        v.setInt(R.id.digest_body, "setMaxLines", small ? 2 : 4);
-        boolean zh = "保研".equals(s.getString("key", "")) || "zh".equals(Locale.getDefault().getLanguage());
-        boolean pageMode = DigestFilter.daily(s.getString("key","")) && DigestPage.valid(url);
+        v.setTextViewText(R.id.digest_title, s.getString("title", s.getString("key", c.getString(R.string.digest_name))));
+        v.setInt(R.id.digest_body, "setMaxLines", Math.max(small ? 2 : 4, (manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)-78)/19));
+        boolean zh = s.getBoolean("custom",false) || "保研".equals(s.getString("key", "")) || "zh".equals(Locale.getDefault().getLanguage());
+        boolean pageMode = usesPage(s) && DigestPage.valid(url);
         boolean page = pageMode && s.getBoolean("page",false);
         boolean today = pageMode ? DigestFilter.current(time,System.currentTimeMillis()) : android.text.format.DateUtils.isToday(time);
         boolean manual = s.getBoolean("manual", false);
@@ -62,15 +66,18 @@ public class DigestWidget extends AppWidgetProvider {
         if (url.isEmpty()) status = c.getString(R.string.digest_start);
         else if (today && (enabled || manual || page)) {
             status = s.getString("body", "");
-            if (!manual && DigestFilter.daily(s.getString("key", ""))) status = status.replaceFirst("^保研 [0-9]{2}/[0-9]{2} ", "");
+            if (!manual && pageMode) status = DigestFields.display(status,s.getString("fields",""));
         }
-        else if (pageMode) status = s.getBoolean("pageMiss",false) ? "尚未读到今日摘要，点开检查登录或日期" : "点此打开日报并同步今日摘要";
+        else if (pageMode) {
+            status = s.getString("problem","点此打开页面并同步今日摘要");
+            if (time > 0) status += "\n上次内容 "+DigestFields.date(time)+"\n"+(manual ? s.getString("body","") : DigestFields.display(s.getString("body",""),s.getString("fields","")));
+        }
         else if (!enabled) status = zh ? "请在设置中开启通知使用权" : c.getString(R.string.digest_off);
         else if (!DigestListener.connected()) status = zh ? "通知服务未连接，点设置重新连接" : "Listener offline. Open setup to reconnect.";
         else if (seen) status = zh ? "今日未匹配到日报，点卡片查看页面" : "No keyword match. Tap for the report.";
         else status = zh ? "今日未收到摘要，点卡片看日报" : "No digest received today. Tap for the report.";
         v.setTextViewText(R.id.digest_body, status);
-        if (zh) v.setTextViewText(R.id.digest_edit, "设置");
+        if (zh || pageMode) v.setTextViewText(R.id.digest_edit, "设置");
         v.setTextViewText(R.id.digest_time, !today || (!enabled && !manual && !page) ? "" :
             (page ? "页面 " : manual ? (zh ? "手动 " : "Manual ") : "") +
             new SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(new Date(time)));

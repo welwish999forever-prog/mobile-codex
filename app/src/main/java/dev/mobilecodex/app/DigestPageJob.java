@@ -11,10 +11,9 @@ public final class DigestPageJob extends JobService {
 
     static void schedule(Context c,int id) {
         SharedPreferences s=DigestWidget.prefs(c,id);
-        if (!s.getBoolean("pageSync",false) || !DigestFilter.daily(s.getString("key","")) || !DigestPage.valid(s.getString("url",""))) return;
+        if (!s.getBoolean("pageSync",false) || !DigestWidget.usesPage(s) || !DigestPage.valid(s.getString("url",""))) return;
         long now=System.currentTimeMillis();
-        if (DigestFilter.current(s.getLong("time",0),now) && s.getBoolean("page",false)) return;
-        if (java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.of("Asia/Shanghai")).getHour()<8) return;
+        if (DigestFilter.current(s.getLong("time",0),now) && s.getBoolean("page",false) && now-s.getLong("time",0)<3600000L) return;
         JobScheduler scheduler=c.getSystemService(JobScheduler.class);
         if (scheduler.getPendingJob(jobId(id))!=null) return;
         android.os.PersistableBundle data=new android.os.PersistableBundle();
@@ -27,7 +26,7 @@ public final class DigestPageJob extends JobService {
         int id=params.getExtras().getInt("widget",-1);
         SharedPreferences s=DigestWidget.prefs(this,id);
         String url=s.getString("url","");
-        if (!s.getBoolean("pageSync",false) || id<0 || !DigestPage.valid(url) || !DigestFilter.daily(s.getString("key",""))) return false;
+        if (!s.getBoolean("pageSync",false) || id<0 || !DigestPage.valid(url) || !DigestWidget.usesPage(s)) return false;
         try {
             WebView web=new WebView(this);
             web.layout(0,0,1080,1920);
