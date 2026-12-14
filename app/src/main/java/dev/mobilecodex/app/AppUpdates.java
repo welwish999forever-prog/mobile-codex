@@ -45,7 +45,7 @@ final class AppUpdates {
     AppUpdates(Context context, Consumer<JSONObject> listener, ReleaseSource releases) {
         this.context=context.getApplicationContext();this.listener=listener;prefs=context.getSharedPreferences("app-updates",0);directory=new File(context.getCacheDir(),"app-updates");
         if ("nokryong/mobile-codex".equals(prefs.getString("repository",""))) prefs.edit().remove("repository").remove("autoCheckAt").remove("autoDownloadAt").remove("checkedCandidate").remove("downloaded").apply();
-        this.releases=releases!=null?releases:repo->new JSONArray(new String(readSmall("https://api.github.com/repos/"+repo+"/releases?per_page=20"),StandardCharsets.UTF_8));
+        this.releases=releases!=null?releases:this::readReleases;
         File[] partials=directory.listFiles((dir,name)->name.endsWith(".part"));
         if(partials!=null && partials.length>0){for(File partial:partials)partial.delete();message=t("이전 다운로드가 중단됐습니다. 업데이트를 다시 확인해 주세요.");}
         try {
@@ -184,6 +184,19 @@ final class AppUpdates {
     }
     private static Set<String> certificates(Signature[] signatures)throws Exception{Set<String> result=new HashSet<>();if(signatures!=null)for(Signature signature:signatures)result.add(hex(MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())));return result;}
     private static String hex(byte[] bytes){StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();}
+    private JSONArray readReleases(String repo) throws Exception {
+        if (OFFICIAL_REPOSITORY.equals(repo)) {
+            try {
+                String url="https://github.com/"+repo+"/releases/latest/download/welwish-update.json";
+                JSONArray index=new JSONArray(new String(readSmall(url), StandardCharsets.UTF_8));
+                if (UpdateCatalog.latest(index,repo,false)!=null) return index;
+            } catch (Exception unavailable) {
+                checkCancelled();
+            }
+        }
+        checkCancelled();
+        return new JSONArray(new String(readSmall("https://api.github.com/repos/"+repo+"/releases?per_page=20"),StandardCharsets.UTF_8));
+    }
     private byte[] readSmall(String url)throws Exception{
         HttpURLConnection request=open(url);try(InputStream input=request.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] block=new byte[8192];int n;while((n=input.read(block))!=-1){checkCancelled();if(out.size()+n>2*1024*1024)throw new IOException(t("릴리스 응답이 너무 큽니다."));out.write(block,0,n);}return out.toByteArray();
@@ -195,7 +208,7 @@ final class AppUpdates {
         for(int redirect=0;redirect<6;redirect++){
             checkCancelled();requireWifi(network);validateHost(url);
             // A Wi-Fi-bound socket never silently moves this APK transfer onto mobile data.
-            HttpURLConnection request=(HttpURLConnection)(network==null?url.openConnection():network.openConnection(url));connection=request;request.setInstanceFollowRedirects(false);request.setConnectTimeout(15000);request.setReadTimeout(30000);request.setRequestProperty("User-Agent","Mobile-Codex-Android-Updater");request.setRequestProperty("Accept",url.getHost().equals("api.github.com")?"application/vnd.github+json":"application/octet-stream");
+            HttpURLConnection request=(HttpURLConnection)(network==null?url.openConnection():network.openConnection(url));connection=request;request.setUseCaches(false);request.setInstanceFollowRedirects(false);request.setConnectTimeout(15000);request.setReadTimeout(30000);request.setRequestProperty("User-Agent","Mobile-Codex-Android-Updater");request.setRequestProperty("Accept",url.getHost().equals("api.github.com")?"application/vnd.github+json":"application/octet-stream");
             int code=request.getResponseCode();
             if(code>=300&&code<400){String location=request.getHeaderField("Location");request.disconnect();if(location==null)throw new IOException(t("잘못된 다운로드 이동 응답입니다."));url=new URL(url,location);continue;}
             if(code!=200){request.disconnect();throw new IOException(code==403||code==429?t("GitHub 조회 한도에 도달했거나 접근이 거부됐습니다. 잠시 뒤 다시 시도해 주세요."):code==404?t("공개 저장소 또는 릴리스 파일을 찾지 못했습니다."):t("업데이트 서버 오류 (")+code+")");}

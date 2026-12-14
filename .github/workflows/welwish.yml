@@ -84,4 +84,15 @@ jobs:
           set -- welwish-code-*-arm64.apk
           [[ "$#" == 1 && "$1" =~ ^welwish-code-([0-9]+\.[0-9]+\.[0-9]+)-arm64.apk$ ]]
           v="${BASH_REMATCH[1]}"
-          gh release create "welwish-v$v" "$1" --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "WelWish Code $v" --generate-notes
+          tag="welwish-v$v"
+          digest=$(sha256sum "$1" | cut -d' ' -f1)
+          size=$(stat -c %s "$1")
+          jq -n --arg tag "$tag" --arg apk "$1" --arg sha "sha256:$digest" --argjson bytes "$size" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$1" \
+            '[{tag_name:$tag, draft:false, prerelease:false, body:("WelWish Code " + $tag), assets:[{name:$apk, size:$bytes, state:"uploaded", digest:$sha, browser_download_url:$url}]}]' > welwish-update.json
+          gh release create "$tag" "$1" welwish-update.json --latest --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --title "WelWish Code $v" --generate-notes
+      - name: Verify public updater download without an API token
+        run: |
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 5 --max-time 45 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/welwish-update.json" -o received.json
+          cmp welwish-update.json received.json

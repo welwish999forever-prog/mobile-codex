@@ -9,6 +9,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.Assert.*;
 import static dev.mobilecodex.app.core.Json.*;
 public class UpdateCatalogTest {
+    @Test public void standaloneWelWishManifest() throws Exception {
+        String repo="welwish999forever-prog/mobile-codex";
+        String apk="welwish-code-0.6.5-arm64.apk";
+        String tag="welwish-v0.6.5";
+        JSONObject asset=obj("name",apk,"size",123456,"state","uploaded","digest","sha256:"+"a".repeat(64),
+            "browser_download_url","https://github.com/"+repo+"/releases/download/"+tag+"/"+apk);
+        JSONArray feed=array(obj("tag_name",tag,"assets",array(asset)));
+        assertEquals("0.6.5",UpdateCatalog.latest(feed,repo,false).getString("versionName"));
+        asset.put("digest","sha256:broken");
+        assertNull(UpdateCatalog.latest(feed,repo,true));
+    }
     @Test public void welwishSignedReleaseNaming() throws Exception {
         JSONObject entry = new JSONObject(release("0.5.4",false).toString().replace("mobile-codex-", "welwish-code-"));
         assertEquals("0.5.4",UpdateCatalog.latest(array(entry),"owner/repo",false).getString("versionName"));
