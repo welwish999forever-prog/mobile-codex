@@ -46,7 +46,7 @@ public class DigestSettings extends Activity {
             setTitle("每日情报");
             key.setHint("通知关键词");
             url.setHint("ChatGPT 页面链接");
-            note.setText("系统授予读取全部通知的权限。仅在本机保存匹配的 ChatGPT 摘要。保存时尝试补读今天仍在通知栏中的消息。");
+            note.setText("保研日报优先从已登录的页面读取。点桌面卡片打开并登录，通知权限可选。启用通知会授予读取全部通知的权限。摘要仅保存在本机。");
             access.setText("通知使用权");
         }
         EditText summary = new EditText(this);
@@ -67,9 +67,10 @@ public class DigestSettings extends Activity {
                 s.edit().clear().putString("key", word).putString("url", link).apply();
             DigestListener.refresh(this);
             String body = summary.getText().toString().trim();
-            if (!body.isEmpty()) s.edit().putBoolean("manual", true).putString("body", body)
+            if (!body.isEmpty()) s.edit().putBoolean("page",false).putBoolean("manual", true).putString("body", body)
                 .putLong("time", System.currentTimeMillis()).apply();
             DigestWidget.draw(this, id);
+            if (body.isEmpty()) DigestPageJob.schedule(this,id);
             finish();
         });
         form.addView(save);

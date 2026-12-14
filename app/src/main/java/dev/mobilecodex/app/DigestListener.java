@@ -60,6 +60,7 @@ public class DigestListener extends NotificationListenerService {
             String key = s.getString("key", "");
             if (key.isEmpty() || !android.text.format.DateUtils.isToday(item.getPostTime())) continue;
             DigestWidget.clearInvalidDigest(s);
+            if (s.getBoolean("page",false) && DigestFilter.current(s.getLong("time",0),now)) continue;
             String preview = DigestFilter.match(key, title, text, now);
             if (preview == null && DigestFilter.daily(key)) {
                 preview = DigestFilter.match(key, title, b.getCharSequence(Notification.EXTRA_TEXT, "").toString(), now);
@@ -76,7 +77,7 @@ public class DigestListener extends NotificationListenerService {
             }
             if (item.getPostTime() < s.getLong("time", 0)) continue;
             if (item.getPostTime() == s.getLong("time", 0) && preview.equals(s.getString("body", ""))) continue;
-            s.edit().putBoolean("manual", false).putString("body", preview.substring(0, Math.min(500, preview.length())))
+            s.edit().putBoolean("page",false).putBoolean("manual", false).putString("body", preview.substring(0, Math.min(500, preview.length())))
                 .putLong("time", item.getPostTime()).apply();
             DigestWidget.draw(this, id);
         }

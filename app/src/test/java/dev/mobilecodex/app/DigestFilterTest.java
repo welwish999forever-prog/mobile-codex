@@ -17,4 +17,14 @@ public class DigestFilterTest {
         assertEquals(report,DigestFilter.match("保研","ChatGPT",report.replace('\n',' '),now));
         assertEquals("正文",DigestFilter.match("比赛","比赛通知","正文",now));
     }
+    @Test public void readsOnlyThisBeijingDay() {
+        String line = "【保研日报 2026-12-14】政策：暂未发现新增，部分待核｜任务：今日无已确认安排【完】";
+        String old = line.replace("12-14","12-13");
+        assertEquals("保研 12/14 政策：暂未发现新增，部分待核\n任务：今日无已确认安排",
+            DigestFilter.fromPage("标题\n"+old+"\n"+line+"\n往届参考",now));
+        assertNull(DigestFilter.fromPage(old,now));
+        assertNull(DigestFilter.fromPage(line.replace("【完】",""),now));
+        assertNull(DigestFilter.fromPage(line+line.replace("待核","待查"),now));
+        assertFalse(DigestFilter.current(now-120000,now));
+    }
 }

@@ -20,7 +20,7 @@ public class DigestWidget extends AppWidgetProvider {
 
     @Override public void onUpdate(Context c, AppWidgetManager manager, int[] ids) {
         DigestListener.refresh(c);
-        for (int id : ids) draw(c, id);
+        for (int id : ids) { draw(c, id); DigestPageJob.schedule(c,id); }
     }
 
     @Override public void onAppWidgetOptionsChanged(Context c, AppWidgetManager manager, int id, Bundle options) {
@@ -53,29 +53,33 @@ public class DigestWidget extends AppWidgetProvider {
         v.setTextViewText(R.id.digest_title, s.getString("key", c.getString(R.string.digest_name)));
         v.setInt(R.id.digest_body, "setMaxLines", small ? 2 : 4);
         boolean zh = "保研".equals(s.getString("key", "")) || "zh".equals(Locale.getDefault().getLanguage());
-        boolean today = android.text.format.DateUtils.isToday(time);
+        boolean pageMode = DigestFilter.daily(s.getString("key","")) && DigestPage.valid(url);
+        boolean page = pageMode && s.getBoolean("page",false);
+        boolean today = pageMode ? DigestFilter.current(time,System.currentTimeMillis()) : android.text.format.DateUtils.isToday(time);
         boolean manual = s.getBoolean("manual", false);
         boolean seen = android.text.format.DateUtils.isToday(s.getLong("seen", 0));
         String status;
         if (url.isEmpty()) status = c.getString(R.string.digest_start);
-        else if (today && (enabled || manual)) {
+        else if (today && (enabled || manual || page)) {
             status = s.getString("body", "");
             if (!manual && DigestFilter.daily(s.getString("key", ""))) status = status.replaceFirst("^保研 [0-9]{2}/[0-9]{2} ", "");
         }
+        else if (pageMode) status = s.getBoolean("pageMiss",false) ? "尚未读到今日摘要，点开检查登录或日期" : "点此打开日报并同步今日摘要";
         else if (!enabled) status = zh ? "请在设置中开启通知使用权" : c.getString(R.string.digest_off);
         else if (!DigestListener.connected()) status = zh ? "通知服务未连接，点设置重新连接" : "Listener offline. Open setup to reconnect.";
         else if (seen) status = zh ? "今日未匹配到日报，点卡片查看页面" : "No keyword match. Tap for the report.";
         else status = zh ? "今日未收到摘要，点卡片看日报" : "No digest received today. Tap for the report.";
         v.setTextViewText(R.id.digest_body, status);
         if (zh) v.setTextViewText(R.id.digest_edit, "设置");
-        v.setTextViewText(R.id.digest_time, !today || (!enabled && !manual) ? "" :
-            (manual ? (zh ? "手动 " : "Manual ") : "") +
+        v.setTextViewText(R.id.digest_time, !today || (!enabled && !manual && !page) ? "" :
+            (page ? "页面 " : manual ? (zh ? "手动 " : "Manual ") : "") +
             new SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(new Date(time)));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent edit = PendingIntent.getActivity(c, id,
             new Intent(c, DigestSettings.class).putExtra("id", id), flags);
         v.setOnClickPendingIntent(R.id.digest_edit, edit);
-        v.setOnClickPendingIntent(R.id.digest_root, url.isEmpty() ? edit :
+        v.setOnClickPendingIntent(R.id.digest_root, url.isEmpty() ? edit : pageMode ?
+            PendingIntent.getActivity(c, id, new Intent(c,DigestPage.class).putExtra("id",id), flags) :
             PendingIntent.getActivity(c, id, new Intent(Intent.ACTION_VIEW, Uri.parse(url)), flags));
         manager.updateAppWidget(id, v);
     }
