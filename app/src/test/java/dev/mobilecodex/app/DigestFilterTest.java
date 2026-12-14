@@ -19,6 +19,9 @@ public class DigestFilterTest {
     }
     @Test public void readsOnlyThisBeijingDay() {
         String line = "【保研日报 2026-12-14】政策：暂未发现新增，部分待核｜任务：今日无已确认安排【完】";
+        java.util.regex.Matcher block = java.util.regex.Pattern.compile(DigestFilter.BLOCK).matcher("导语"+line+"其他内容");
+        assertTrue(block.find());
+        assertEquals(line,block.group());
         String old = line.replace("12-14","12-13");
         assertEquals("保研 12/14 政策：暂未发现新增，部分待核\n任务：今日无已确认安排",
             DigestFilter.fromPage("标题\n"+old+"\n"+line+"\n往届参考",now));

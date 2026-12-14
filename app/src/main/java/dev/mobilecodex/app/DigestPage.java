@@ -102,7 +102,7 @@ public final class DigestPage extends Activity {
             }
             String script="(()=>{if(location.origin!=='https://chatgpt.com'||location.pathname.replace(/\\/$/,'')!=='"
                 +Uri.parse(url).getPath().replaceAll("/$","")
-                +"')return '';return ((document.body?.innerText||'').match(/【保研日报[^【】]{1,180}【完】/g)||[]).slice(0,8).join('\\n')})()";
+                +"')return '';return ((document.body?.innerText||'').match(/"+DigestFilter.BLOCK+"/g)||[]).slice(0,8).join('\\n')})()";
             web.evaluateJavascript(script, raw -> {
                 if (generation!=token) return;
                 String body=null;

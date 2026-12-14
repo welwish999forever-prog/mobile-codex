@@ -13,6 +13,7 @@ final class DigestFilter {
     private static final Pattern DAILY = Pattern.compile(
         "^(?:每日保研情报[：: ]+)?保研\\s*([0-9]{2}/[0-9]{2})\\s*政策[：:]\\s*([^\\r\\n]{1,70}?)\\s*任务[：:]\\s*([^\\r\\n]{1,70})$");
 
+    static final String BLOCK = "【保研日报[^【】]{1,24}】[^【】]{1,160}【完】";
     private static final ZoneId CN = ZoneId.of("Asia/Shanghai");
     private static final Pattern PAGE = Pattern.compile(
         "【保研日报\\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\\s*】\\s*政策[：:]\\s*([^｜|【】]{1,48})[｜|]\\s*任务[：:]\\s*([^｜|【】]{1,48})【完】");
