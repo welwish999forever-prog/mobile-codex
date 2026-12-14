@@ -78,6 +78,7 @@
             android:foregroundServiceType="microphone|mediaPlayback" />
         <receiver android:name=".DigestWidget" android:exported="false" android:label="@string/digest_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/digest_info"/>
         </receiver>
         <activity android:name=".DigestSettings" android:exported="false" android:theme="@android:style/Theme.Material.Light"/>

@@ -11,7 +11,33 @@ import java.util.*;
 
 public class DigestWidget extends AppWidgetProvider {
     static SharedPreferences prefs(Context c, int id) {
-        return c.getSharedPreferences("digest_" + id, Context.MODE_PRIVATE);
+        SharedPreferences prefs = c.getSharedPreferences("digest_" + id, Context.MODE_PRIVATE);
+        migrateAdmissions(prefs);
+        return prefs;
+    }
+
+    // Keep the notification key so the existing two-line task can still supply updates.
+    static void migrateAdmissions(SharedPreferences prefs) {
+        if (prefs.getBoolean("custom",false) || !DigestFilter.daily(prefs.getString("key",""))
+                || prefs.getString("url","").isEmpty()) return;
+        String spec = prefs.getString("fields","");
+        if (spec.isBlank()) spec = "政策\n任务";
+        int count = DigestFields.selection(spec).size();
+        prefs.edit().putBoolean("custom",true)
+            .putString("fields",spec)
+            .putString("limits",String.join(",",Collections.nCopies(count,"18")))
+            .putInt("defaultLimit",18).apply();
+    }
+
+    @Override public void onReceive(Context context, Intent intent) {
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) {
+            for (int id : ids(context)) {
+                draw(context,id);
+                DigestPageJob.schedule(context,id);
+            }
+            return;
+        }
+        super.onReceive(context,intent);
     }
 
     static int[] ids(Context c) {
@@ -60,14 +86,15 @@ public class DigestWidget extends AppWidgetProvider {
         boolean pageMode = usesPage(s) && DigestPage.valid(url);
         boolean page = pageMode && s.getBoolean("page",false);
         boolean today = pageMode ? DigestFilter.current(time,System.currentTimeMillis()) : android.text.format.DateUtils.isToday(time);
+        boolean cachedAdmission = DigestFilter.daily(s.getString("key","")) && s.contains("body");
         boolean manual = s.getBoolean("manual", false);
         boolean seen = android.text.format.DateUtils.isToday(s.getLong("seen", 0));
         boolean english = AppLanguage.locale(c).getLanguage().equals("en");
         String status;
         if (url.isEmpty()) status = c.getString(R.string.digest_start);
-        else if (today && (enabled || manual || page)) {
+        else if (today && (enabled || manual || page || cachedAdmission)) {
             status = s.getString("body", "");
-            if (!manual && pageMode) status = DigestFields.display(status,s.getString("fields",""),s.getString("limits",""),english);
+            if (!manual && (pageMode || DigestFilter.daily(s.getString("key","")))) status = DigestFields.display(status,s.getString("fields",""),s.getString("limits",""),english);
         }
         else if (pageMode) {
             status = s.getString("problem","点此打开页面并同步今日摘要");
@@ -79,7 +106,7 @@ public class DigestWidget extends AppWidgetProvider {
         else status = zh ? "今日未收到摘要，点卡片看日报" : "No digest received today. Tap for the report.";
         v.setTextViewText(R.id.digest_body, status);
         if (zh || pageMode) v.setTextViewText(R.id.digest_edit, "设置");
-        v.setTextViewText(R.id.digest_time, !today || (!enabled && !manual && !page) ? "" :
+        v.setTextViewText(R.id.digest_time, !today || (!enabled && !manual && !page && !cachedAdmission) ? "" :
             (page ? "页面 " : manual ? (zh ? "手动 " : "Manual ") : "") +
             new SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(new Date(time)));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;

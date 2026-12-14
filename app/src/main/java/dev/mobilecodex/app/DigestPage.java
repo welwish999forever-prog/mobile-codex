@@ -94,7 +94,7 @@ public final class DigestPage extends Activity {
             .withZone(DigestFields.ZONE).format(Instant.ofEpochMilli(saved));
         String label = DigestFilter.current(saved,System.currentTimeMillis()) ? tr(this,"本地全文", "Local copy") : tr(this,"上次全文", "Previous copy");
         status.setText(label + " · " + time + tr(this," 同步（北京时间）", " synced (Beijing time)"));
-        report.setText(text);
+        report.setText(DigestFilter.daily(prefs.getString("key","")) ? DigestFilter.readableReport(text) : text);
         scroll.setVisibility(View.VISIBLE);
         if (web != null) web.setVisibility(View.GONE);
         return true;
@@ -165,7 +165,7 @@ public final class DigestPage extends Activity {
         int generation;
         java.util.function.Consumer<String> preview;
         String problem;
-        boolean custom;
+        boolean custom, admissions;
         String candidate;
         String fullText;
         long started;
@@ -203,7 +203,9 @@ public final class DigestPage extends Activity {
             fullText = null;
             started = System.currentTimeMillis();
             problem = tr(context,"无法读取，请检查网络或登录状态", "Check your connection and sign-in status");
-            custom = preview != null || DigestWidget.prefs(context,id).getBoolean("custom",false);
+            SharedPreferences settings = DigestWidget.prefs(context,id);
+            custom = preview != null || settings.getBoolean("custom",false);
+            admissions = DigestFilter.daily(settings.getString("key","")) && url.equals(settings.getString("url",""));
             int token=generation;
             handler.postDelayed(() -> finish(token,null),visible?120000:35000);
             web.loadUrl(url);
@@ -217,6 +219,7 @@ public final class DigestPage extends Activity {
                 return;
             }
             String pattern = custom ? DigestFields.BLOCK : DigestFilter.BLOCK;
+            if (custom && admissions) pattern += "|" + DigestFilter.BLOCK;
             String script = """
                 (() => {
                   if (location.origin !== 'https://chatgpt.com' || location.pathname.replace(/\\/$/, '') !== '%PATH%') return null;
@@ -255,7 +258,7 @@ public final class DigestPage extends Activity {
                     if (text instanceof JSONObject page) {
                         String source = page.getString("source");
                         long now = System.currentTimeMillis();
-                        body = custom ? DigestFields.extract(source,now) : DigestFilter.fromPage(source,now);
+                        body = DigestFilter.summary(source,now,custom,admissions);
                         if (body != null && preview == null) {
                             String article = page.optString("report","");
                             if (!article.isEmpty() && article.equals(candidate)) {

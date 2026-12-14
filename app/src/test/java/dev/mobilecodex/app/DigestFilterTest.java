@@ -86,4 +86,19 @@ public class DigestFilterTest {
             assertFalse(prompt.contains("简报"));
         }
     }
+
+    @Test public void migratedAdmissionsReadsBothFormats() {
+        String legacy = "【保研日报 2026-12-14】政策：核查中｜任务：今天18:00【完】";
+        String fields = "政策：核查中\n任务：今天18:00";
+        String current = "【桌面摘要 2026-12-14】\n政策：已核对\n任务：明天\n【完】";
+        assertEquals(fields,DigestFilter.summary(legacy,now,true,true));
+        assertEquals("政策：已核对\n任务：明天",DigestFilter.summary(legacy+current,now,true,true));
+        assertNull(DigestFilter.summary(legacy,now,true,false));
+        assertNull(DigestFilter.summary(legacy,now-120000,true,true));
+        assertEquals("保研日报 2026-12-14\n"+fields+"\n正文",DigestFilter.readableReport(legacy+"\n正文"));
+        String notification = DigestFilter.match("每日保研情报","","保研 12/14 "+fields,now);
+        assertEquals(fields,DigestFilter.stripDate(notification));
+        assertEquals("行动：今天18:00\n政策：核查中",
+            DigestFields.display(notification,"任务=行动\n政策","18,18",false));
+    }
 }

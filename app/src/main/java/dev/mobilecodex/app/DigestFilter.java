@@ -37,6 +37,22 @@ final class DigestFilter {
         return result;
     }
 
+    static String summary(String source, long now, boolean custom, boolean admissions) {
+        if (!custom) return fromPage(source,now);
+        String current = DigestFields.extract(source,now);
+        if (current != null || !admissions || source.contains("【桌面摘要 " + DigestFields.date(now))) return current;
+        String legacy = fromPage(source,now);
+        return legacy == null ? null : stripDate(legacy);
+    }
+
+    static String stripDate(String body) {
+        return body.replaceFirst("^保研 [0-9]{2}/[0-9]{2} ", "");
+    }
+
+    static String readableReport(String text) {
+        return PAGE.matcher(text).replaceAll("保研日报 $1\n政策：$2\n任务：$3");
+    }
+
     static boolean daily(String key) {
         return "保研".equals(key) || "每日保研情报".equals(key);
     }

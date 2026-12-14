@@ -43,6 +43,8 @@ public class DigestSettings extends Activity {
         custom.setText(tr("使用自定义桌面摘要", "Use a custom daily summary"));
         custom.setId(501);
         custom.setChecked(prefs.getBoolean("custom",!prefs.contains("url")));
+        if (DigestFilter.daily(oldKey) && prefs.getBoolean("custom",false) && prefs.contains("key"))
+            custom.setVisibility(View.GONE);
         form.addView(custom);
         key = input(tr("原版通知关键词（保研卡填“保研”）", "Notification keyword (use 保研 for admissions)"),oldKey,1);
         TextView hint = new TextView(this);
@@ -103,7 +105,7 @@ public class DigestSettings extends Activity {
             hint.setText(tr("每行一个字段，留空显示全部。保研日报固定为政策、任务两项，每项最多 18 个字符。", "One field per line. Leave blank to show all. Admissions uses 政策 and 任务, up to 18 characters each."));
             strict.setVisibility(page && manual.getVisibility()==View.VISIBLE ? View.VISIBLE : View.GONE);
             key.setVisibility(page ? View.GONE : View.VISIBLE);
-            access.setVisibility(page ? View.GONE : View.VISIBLE);
+            access.setVisibility(page && !DigestFilter.daily(prefs.getString("key","")) ? View.GONE : View.VISIBLE);
             read.setVisibility(page ? View.VISIBLE : View.GONE);
             template.setVisibility(read.getVisibility());
             showPreview();
@@ -198,6 +200,8 @@ public class DigestSettings extends Activity {
                 && DigestFilter.current(prefs.getLong("time",0),System.currentTimeMillis()))
             body=prefs.getString("body","");
         try {
+            if (DigestFilter.daily(prefs.getString("key","")) && !prefs.getBoolean("manual",false))
+                body = DigestFilter.stripDate(body);
             String spec = custom.isChecked() ? editor.spec(false) : value(fields);
             String limits = custom.isChecked() ? editor.limits() : "";
             String text=DigestFields.display(body,spec,limits,english());
@@ -214,7 +218,10 @@ public class DigestSettings extends Activity {
         boolean page=custom.isChecked();
         String link=value(url), word=page ? "" : value(key);
         if (value(title).isEmpty()) { message(tr("请填写卡片名称", "Enter a card name")); return; }
-        if (page ? !DigestPage.valid(link) : word.isEmpty() || !link.matches("https://chatgpt[.]com/(space|c)/[a-zA-Z0-9_-]+/?")) {
+        boolean admissions = page && DigestFilter.daily(prefs.getString("key",""))
+            && link.equals(prefs.getString("url",""));
+        if (admissions) word = prefs.getString("key","");
+        if (page ? !admissions && !DigestPage.valid(link) : word.isEmpty() || !link.matches("https://chatgpt[.]com/(space|c)/[a-zA-Z0-9_-]+/?")) {
             message(tr("请检查链接和关键词", "Check the link and keyword")); return;
         }
         String spec;

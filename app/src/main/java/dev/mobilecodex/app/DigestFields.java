@@ -16,7 +16,7 @@ final class DigestFields {
 
     static Map<String,String> rows(String body) {
         Map<String,String> values = new LinkedHashMap<>();
-        body = body.replaceFirst("^保研 [0-9]{2}/[0-9]{2} ", "");
+        body = DigestFilter.stripDate(body);
         for (String line : body.split("[\\r\\n]+")) {
             Matcher m = ROW.matcher(line.trim().replace("**",""));
             if (!m.matches()) continue;
@@ -98,7 +98,7 @@ final class DigestFields {
     static String display(String body,String spec,String saved,boolean english) {
         Map<String,String> values = rows(body);
         Map<String,String> selected = selection(spec);
-        if (selected.isEmpty()) return body.replaceFirst("^保研 [0-9]{2}/[0-9]{2} ", "");
+        if (selected.isEmpty()) return DigestFilter.stripDate(body);
         List<String> lines = new ArrayList<>();
         int[] caps = limits(saved,selected.size());
         int index=0;

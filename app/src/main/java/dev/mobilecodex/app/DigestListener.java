@@ -58,7 +58,9 @@ public class DigestListener extends NotificationListenerService {
         for (int id : DigestWidget.ids(this)) {
             SharedPreferences s = DigestWidget.prefs(this, id);
             String key = s.getString("key", "");
-            if (s.getBoolean("custom",false) || key.isEmpty() || !android.text.format.DateUtils.isToday(item.getPostTime())) continue;
+            boolean migrated = s.getBoolean("custom",false) && DigestFilter.daily(key);
+            if (migrated && s.getBoolean("manual",false)) continue;
+            if ((!migrated && s.getBoolean("custom",false)) || key.isEmpty() || !android.text.format.DateUtils.isToday(item.getPostTime())) continue;
             DigestWidget.clearInvalidDigest(s);
             if (s.getBoolean("page",false) && DigestFilter.current(s.getLong("time",0),now)) continue;
             String preview = DigestFilter.match(key, title, text, now);
@@ -76,6 +78,11 @@ public class DigestListener extends NotificationListenerService {
                 continue;
             }
             if (item.getPostTime() < s.getLong("time", 0)) continue;
+            if (migrated) {
+                preview = DigestFilter.stripDate(preview);
+                if (s.getBoolean("strict",false) && !DigestFields.matchesConfig(preview,
+                        s.getString("fields",""),s.getString("limits",""))) continue;
+            }
             if (item.getPostTime() == s.getLong("time", 0) && preview.equals(s.getString("body", ""))) continue;
             s.edit().putBoolean("page",false).putBoolean("manual", false).putString("body", preview.substring(0, Math.min(500, preview.length())))
                 .putLong("time", item.getPostTime()).apply();
