@@ -16,7 +16,10 @@ public class DigestSettings extends Activity {
     private int id;
     private SharedPreferences prefs;
     private LinearLayout form;
-    private EditText title, url, fields, key, manual;
+    private EditText title, url, fields, key, manual, taskLink, work;
+    private Spinner frequency;
+    private TimePicker time;
+    private boolean created;
     private TextView preview;
     private DigestEditor editor;
     private boolean confirmedRemoval;
@@ -38,7 +41,16 @@ public class DigestSettings extends Activity {
         scroll.addView(form);
         String oldKey = prefs.getString("key","保研");
         title = input(tr("卡片名称", "Card name"),prefs.getString("title",prefs.contains("key") ? oldKey : ""),1);
-        url = input(tr("ChatGPT 页面链接", "ChatGPT page link"),prefs.getString("url",""),2);
+        url = input(tr("页面链接（新建任务时可留空）", "Page link (optional for new tasks)"),prefs.getString("url",""),2);
+        taskLink = input(tr("已有任务或任务对话链接（可选）", "Existing task or task chat link (optional)"),
+            prefs.getString("taskLink",""),2);
+        Button bind = button(tr("匹配已有任务的页面", "Find page for existing task"),v -> {
+            if (!DigestBinding.taskLink(value(taskLink))) {
+                taskLink.setError(tr("请粘贴 ChatGPT 任务或对话链接", "Paste a ChatGPT task or conversation URL"));
+                return;
+            }
+            startActivityForResult(new Intent(this,DigestTask.class).putExtra("lookup",value(taskLink)),23);
+        });
         custom = new CheckBox(this);
         custom.setText(tr("使用自定义桌面摘要", "Use a custom daily summary"));
         custom.setId(501);
@@ -88,6 +100,28 @@ public class DigestSettings extends Activity {
         manual.setVisibility(state!=null && state.getBoolean("advanced") ? View.VISIBLE : View.GONE);
         manual.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(500)});
         button(tr("保存卡片", "Save card"),v -> save(false));
+        LinearLayout scheduleForm = new LinearLayout(this);
+        scheduleForm.setOrientation(LinearLayout.VERTICAL);
+        TextView scheduleLabel = new TextView(this);
+        scheduleLabel.setText(tr("新建定时任务 · 北京时间", "New task · Beijing time"));
+        scheduleForm.addView(scheduleLabel);
+        frequency = new Spinner(this);
+        frequency.setId(701);
+        String[] periods = {tr("每天", "Every day"),tr("每周一至周五", "Weekdays"),tr("每周一", "Every Monday"),tr("每周二", "Every Tuesday"),tr("每周三", "Every Wednesday"),tr("每周四", "Every Thursday"),tr("每周五", "Every Friday"),tr("每周六", "Every Saturday"),tr("每周日", "Every Sunday")};
+        frequency.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,periods));
+        scheduleForm.addView(frequency);
+        time = new TimePicker(this);
+        time.setId(702);
+        time.setIs24HourView(true);
+        time.setHour(8);
+        time.setMinute(0);
+        scheduleForm.addView(time);
+        work = new EditText(this);
+        work.setId(703);
+        work.setMinLines(3);
+        work.setHint(tr("任务说明（可选，如需查询的来源）", "Task details or sources (optional)"));
+        scheduleForm.addView(work);
+        form.addView(scheduleForm);
         Button task = button(tr("保存并新建 GPT 定时任务", "Save and create GPT schedule"),v -> save(true));
         TextView note = new TextView(this);
         note.setText(tr("首次在内置页面登录并读取成功后开始后台刷新。通知使用权可读取全部通知，仅原版通知模式需要。", "Background updates start after the first successful page read. Notification mode requires access to all notifications."));
@@ -99,6 +133,9 @@ public class DigestSettings extends Activity {
         Runnable mode = () -> {
             boolean page = custom.isChecked();
             task.setVisibility(page || DigestFilter.daily(value(key)) ? View.VISIBLE : View.GONE);
+            scheduleForm.setVisibility(task.getVisibility());
+            bind.setVisibility(page ? View.VISIBLE : View.GONE);
+            taskLink.setVisibility(bind.getVisibility());
             editor.setVisibility(page ? View.VISIBLE : View.GONE);
             fields.setVisibility(page ? View.GONE : View.VISIBLE);
             hint.setVisibility(page ? View.GONE : View.VISIBLE);
@@ -160,6 +197,21 @@ public class DigestSettings extends Activity {
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if ((request==22 || request==23) && result==RESULT_OK && data!=null) {
+            String page=data.getStringExtra("link");
+            if (!DigestPage.valid(page)) return;
+            url.setText(page);
+            if (request==22) {
+                created=true;
+                taskLink.setText(data.getStringExtra("taskLink"));
+                message(tr("ChatGPT 已回复创建确认，下次运行 ", "ChatGPT confirmed. Next run: ")+data.getStringExtra("next"));
+                save(false);
+            } else {
+                showPreview();
+                message(tr("已填入页面链接，核对后保存卡片", "Page filled in. Check it and save the card."));
+            }
+            return;
+        }
         if (request!=21 || result!=RESULT_OK || data==null) return;
         sample=data.getStringExtra("body");
         source=data.getStringExtra("url");
@@ -221,7 +273,15 @@ public class DigestSettings extends Activity {
         boolean admissions = page && DigestFilter.daily(prefs.getString("key",""))
             && link.equals(prefs.getString("url",""));
         if (admissions) word = prefs.getString("key","");
-        if (page ? !admissions && !DigestPage.valid(link) : word.isEmpty() || !link.matches("https://chatgpt[.]com/(space|c)/[a-zA-Z0-9_-]+/?")) {
+        boolean autoPage = createTask && page && link.isEmpty();
+        if (page && !value(taskLink).isEmpty() && !DigestBinding.taskLink(value(taskLink))) {
+            taskLink.setError(tr("请检查任务链接", "Check the task link")); return;
+        }
+        if (page && !createTask && link.isEmpty() && !value(taskLink).isEmpty()) {
+            startActivityForResult(new Intent(this,DigestTask.class).putExtra("lookup",value(taskLink)),23);
+            return;
+        }
+        if (page ? !autoPage && !admissions && !DigestPage.valid(link) : word.isEmpty() || !link.matches("https://chatgpt[.]com/(space|c)/[a-zA-Z0-9_-]+/?")) {
             message(tr("请检查链接和关键词", "Check the link and keyword")); return;
         }
         String spec;
@@ -230,7 +290,7 @@ public class DigestSettings extends Activity {
             DigestFields.selection(spec);
         }
         catch (IllegalArgumentException e) { message(validationMessage(e)); return; }
-        if (page && !confirmedRemoval && !editor.removed().isEmpty()) {
+        if (page && !created && !confirmedRemoval && !editor.removed().isEmpty()) {
             new AlertDialog.Builder(this).setTitle(tr("保存后将移除以下关键字", "Saving will remove these keywords"))
                 .setMessage(editor.removed()).setNegativeButton(tr("取消", "Cancel"),null)
                 .setPositiveButton(tr("继续保存", "Continue saving"),(dialog,which) -> {
@@ -243,7 +303,7 @@ public class DigestSettings extends Activity {
         String limits = page ? editor.limits() : "";
         String displaySpec = spec;
         if (createTask) {
-            if (!DigestPage.valid(link) || (!page && !DigestFilter.daily(word))) {
+            if ((!autoPage && !DigestPage.valid(link)) || (!page && !DigestFilter.daily(word))) {
                 message(tr("请先关联 ChatGPT 页面", "Link a ChatGPT page first")); return;
             }
             if (page && spec.isEmpty()) {
@@ -263,9 +323,27 @@ public class DigestSettings extends Activity {
         if (check && hasSample() && !DigestFields.matchesConfig(sample,spec,limits)) {
             message(tr("页面与配置不符，请核对字段或关闭严格核对后选择部分字段", "Check the page or turn off strict checks to select a subset")); return;
         }
+        if (createTask) {
+            if (page && !value(taskLink).isEmpty()) {
+                message(tr("已有任务请点保存卡片。新建前请清空任务链接。", "Save the linked card or clear the task link before creating another task."));
+                return;
+            }
+            time.clearFocus();
+            String schedule = frequency.getSelectedItem()+String.format(Locale.ROOT," %02d:%02d",time.getHour(),time.getMinute());
+            String instructions = value(work);
+            if (instructions.isEmpty()) instructions = tr("按卡片名称和关键字核查当天信息，无法确认时填待核实。",
+                "Check today's facts for the card title and keywords. Use 待核实 when unknown.");
+            startActivityForResult(new Intent(this,DigestTask.class).putExtra("title",value(title))
+                .putExtra("link",link).putExtra("spec",spec).putExtra("limits",limits).putExtra("custom",page)
+                .putExtra("schedule",schedule).putExtra("instructions",instructions),22);
+            return;
+        }
         SharedPreferences.Editor edit=prefs.edit();
+
         if (!link.equals(prefs.getString("url","")) || !word.equals(prefs.getString("key",""))
                 || page!=prefs.getBoolean("custom",false)) edit.clear();
+        if (page) edit.putString("taskLink",value(taskLink));
+        if (created) edit.putBoolean("pageSync",true);
         edit.putBoolean("custom",page).putString("key",word).putString("url",link)
             .putString("title",value(title)).putString("fields",check ? spec : displaySpec).putBoolean("strict",check);
         if (page) edit.putString("limits",limits).putInt("defaultLimit",editor.defaultLimit());
@@ -278,10 +356,6 @@ public class DigestSettings extends Activity {
         if (!page) DigestListener.refresh(this);
         DigestWidget.draw(this,id);
         if (value(manual).isEmpty()) DigestPageJob.schedule(this,id);
-        if (createTask) {
-            startActivity(new Intent(this,DigestTask.class).putExtra("title",value(title))
-                .putExtra("link",link).putExtra("spec",spec).putExtra("limits",limits).putExtra("custom",page));
-        }
         finish();
     }
 }

@@ -101,4 +101,26 @@ public class DigestFilterTest {
         assertEquals("行动：今天18:00\n政策：核查中",
             DigestFields.display(notification,"任务=行动\n政策","18,18",false));
     }
+    @Test public void dailyTaskBinding() {
+        String page = "https://chatgpt.com/space/page_1234567890abcdef";
+        String reply = "WELWISH_CREATED abc\n"+page+"\nNEXT 2026-12-16 08:00";
+        assertEquals(page,DigestBinding.confirmedPage(reply,"abc",""));
+        assertEquals(page,DigestBinding.confirmedPage(reply,"abc",page+"/"));
+        assertNull(DigestBinding.confirmedPage(reply,"wrong",""));
+        assertNull(DigestBinding.confirmedPage(reply,"abc",page+"2"));
+        assertNull(DigestBinding.confirmedPage(reply.replace("08:00","99:00"),"abc",""));
+        assertNull(DigestBinding.confirmedPage("Duplicate\n"+reply,"abc",""));
+        assertNull(DigestBinding.confirmedPage(reply.replace("chatgpt.com","example.com"),"abc",""));
+        assertEquals(java.util.List.of(page,page+"2"),DigestBinding.pages(page+"?x=1\n"+page+"\n"+page+"2"));
+        assertTrue(DigestBinding.taskLink("https://chatgpt.com/c/abc"));
+        assertTrue(DigestBinding.taskLink("https://chatgpt.com/tasks/abc"));
+        assertFalse(DigestBinding.taskLink("https://chatgpt.com.evil.test/tasks/abc"));
+        for (boolean english : new boolean[]{true,false}) {
+            String prompt = DigestBinding.request("Demo","","标题=名称\n时间",true,"08:00","check","8,20",english,"abc");
+            assertTrue(prompt.contains("$generate-daily-card"));
+            assertTrue(prompt.contains("标题 ≤ 8\n时间 ≤ 20"));
+            assertTrue(prompt.contains("WELWISH_CREATED abc"));
+            assertTrue(prompt.contains("WELWISH_PAGE_URL"));
+        }
+    }
 }

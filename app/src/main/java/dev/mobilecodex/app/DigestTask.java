@@ -9,7 +9,10 @@ import android.os.Bundle;
 import android.webkit.*;
 import android.widget.*;
 import org.json.JSONObject;
-import java.util.Locale;
+import java.util.List;
+import java.util.UUID;
+import android.content.Intent;
+import org.json.JSONTokener;
 
 public final class DigestTask extends Activity {
     private boolean english() { return AppLanguage.locale(this).getLanguage().equals("en"); }
@@ -21,59 +24,28 @@ public final class DigestTask extends Activity {
     private String prompt;
     private boolean sent;
 
+    private String lookup, token, link;
+    private int attempts;
+    private boolean sending;
+    private String resumeUrl;
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        setTitle(tr("新建 GPT 定时任务", "New GPT schedule"));
-        String link = getIntent().getStringExtra("link");
-        if (!DigestPage.valid(link)) { finish(); return; }
-        if (state != null && state.getString("prompt") != null) {
-            prompt = state.getString("prompt");
-            sent = state.getBoolean("sent");
-            openChat();
-            return;
+        lookup = getIntent().getStringExtra("lookup");
+        link = getIntent().getStringExtra("link");
+        if (lookup!=null) {
+            if (!DigestBinding.taskLink(lookup)) { finish(); return; }
+        } else {
+            if (link==null || (!link.isEmpty() && !DigestPage.valid(link))) { finish(); return; }
+            token = state==null ? UUID.randomUUID().toString() : state.getString("token");
+            sent = state!=null && state.getBoolean("sent");
+            resumeUrl = state==null ? null : state.getString("resumeUrl");
+            prompt = DigestBinding.request(getIntent().getStringExtra("title"),link,
+                getIntent().getStringExtra("spec"),getIntent().getBooleanExtra("custom",true),
+                getIntent().getStringExtra("schedule"),getIntent().getStringExtra("instructions"),
+                getIntent().getStringExtra("limits"),english(),token);
         }
-        String name = getIntent().getStringExtra("title");
-        String spec = getIntent().getStringExtra("spec");
-        boolean custom = getIntent().getBooleanExtra("custom",true);
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(16*getResources().getDisplayMetrics().density);
-        form.setPadding(pad,pad,pad,pad);
-        scroll.addView(form);
-        TextView topic = new TextView(this);
-        topic.setTextSize(19);
-        topic.setText(name+tr(" · 北京时间", " · Beijing time"));
-        form.addView(topic);
-        Spinner frequency = new Spinner(this);
-        frequency.setId(701);
-        String[] periods = {tr("每天", "Every day"),tr("每周一至周五", "Weekdays"),tr("每周一", "Every Monday"),tr("每周二", "Every Tuesday"),tr("每周三", "Every Wednesday"),tr("每周四", "Every Thursday"),tr("每周五", "Every Friday"),tr("每周六", "Every Saturday"),tr("每周日", "Every Sunday")};
-        frequency.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,periods));
-        form.addView(frequency);
-        TimePicker time = new TimePicker(this);
-        time.setId(702);
-        time.setIs24HourView(true);
-        time.setHour(8);
-        time.setMinute(0);
-        form.addView(time);
-        EditText work = new EditText(this);
-        work.setId(703);
-        work.setMinLines(3);
-        work.setHint(tr("每次需要 GPT 检查哪些来源、完成哪些工作？", "What should GPT check and do each time?"));
-        form.addView(work);
-        Button review = new Button(this);
-        review.setText(tr("预览任务指令", "Preview instructions"));
-        form.addView(review);
-        review.setOnClickListener(v -> {
-            String instructions = work.getText().toString().trim();
-            if (instructions.isEmpty()) { work.setError(tr("请填写任务内容", "Enter task instructions")); return; }
-            String schedule = frequency.getSelectedItem()+String.format(Locale.ROOT," %02d:%02d",time.getHour(),time.getMinute());
-            String draft = DigestFields.taskPrompt(name,link,spec,custom,schedule,instructions,getIntent().getStringExtra("limits"),english());
-            new AlertDialog.Builder(this).setTitle(tr("确认页面、字段和提醒时间", "Confirm page, keywords and time"))
-                .setMessage(draft).setNegativeButton(tr("修改", "Edit"),null)
-                .setPositiveButton(tr("进入内置 ChatGPT", "Open ChatGPT in app"),(dialog,which) -> { prompt=draft; openChat(); }).show();
-        });
-        setContentView(scroll);
+        openChat();
     }
 
     private void openChat() {
@@ -81,21 +53,32 @@ public final class DigestTask extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         status = new TextView(this);
         status.setPadding(24,12,24,12);
-        status.setText(sent ? tr("请在聊天记录核对任务，避免重复发送", "Check the chat before resending.") : tr("请确认登录账号，在空白新对话中点发送。以 ChatGPT 的任务确认卡为准。", "Confirm your account and send in an empty chat. Verify the task confirmation card."));
+        status.setText(lookup!=null ? tr("打开任务详情后，点读取页面链接", "Open task details, then read links")
+            : sent ? tr("请核对已有请求，避免重复发送", "Check the previous request before resending")
+            : tr("登录后将在空白对话自动发送一次创建请求", "The request will be sent once in an empty chat after sign-in"));
         box.addView(status);
         LinearLayout controls = new LinearLayout(this);
         submit = new Button(this);
         submit.setText(tr("发送创建指令", "Send request"));
         submit.setEnabled(!sent);
-        submit.setOnClickListener(v -> send());
+        if (lookup!=null) submit.setText(tr("读取页面链接","Read page links"));
+        submit.setOnClickListener(v -> {
+            if (lookup!=null) findPage(false);
+            else send();
+        });
         controls.addView(submit,new LinearLayout.LayoutParams(0,-2,1));
         Button copy = new Button(this);
         copy.setText(tr("复制指令", "Copy request"));
         copy.setOnClickListener(v -> {
             getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(tr("定时任务", "Scheduled task"),prompt));
+            if (!sent && !sending) {
+                sending=true;
+                submit.setEnabled(false);
+                web.postDelayed(this::inspectReply,2500);
+            }
             status.setText(tr("已复制，可在下方输入框粘贴并发送。请避免重复提交。", "Copied. Paste in the chat below and send once."));
         });
-        controls.addView(copy);
+        if (lookup==null) controls.addView(copy);
         box.addView(controls);
         web = new WebView(this);
         box.addView(web,new LinearLayout.LayoutParams(-1,0,1));
@@ -116,13 +99,77 @@ public final class DigestTask extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url) {
                 setTitle(Uri.parse(url).getHost());
+                if (lookup!=null && lookup.equals(url)) view.postDelayed(() -> findPage(true),1800);
             }
         });
-        web.loadUrl("https://chatgpt.com/");
+        web.loadUrl(lookup!=null ? lookup : sent && DigestBinding.taskLink(resumeUrl) ? resumeUrl : "https://chatgpt.com/");
+        if (lookup==null) {
+            if (sent) web.postDelayed(this::inspectReply,2000);
+            else web.postDelayed(this::autoSend,1000);
+        }
+    }
+
+    private void autoSend() {
+        if (sent || sending || isFinishing() || isDestroyed()) return;
+        if (++attempts>90) {
+            status.setText(tr("请确认登录后点发送创建指令","Sign in, then tap Send request."));
+            return;
+        }
+        web.evaluateJavascript("""
+            location.origin==='https://chatgpt.com' && location.pathname==='/' &&
+            !!document.querySelector('#prompt-textarea') &&
+            !!document.querySelector('[data-testid="profile-button"],[data-testid="accounts-profile-button"],[data-testid="composer-plus-btn"]') &&
+            !document.querySelector('[data-testid="login-button"],[data-message-author-role]')
+            """,ready -> {
+                if (isFinishing() || isDestroyed() || sent || sending) return;
+                if ("true".equals(ready) && hasWindowFocus()) send();
+                else web.postDelayed(this::autoSend,1200);
+            });
+    }
+
+    private boolean choosing;
+
+    private void findPage(boolean automatic) {
+        if (isFinishing() || isDestroyed() || choosing) return;
+        web.evaluateJavascript("""
+            (() => {
+              if (location.origin !== 'https://chatgpt.com') return '';
+              const root = document.querySelector('[role="dialog"]') || document.querySelector('main');
+              if (!root) return '';
+              const values = [...root.querySelectorAll('a[href],textarea,input')].filter(el=>el.getClientRects().length)
+                .map(el=>el.href || el.value || '');
+              return [root.innerText,...values].join('\\n').slice(0,200000);
+            })()
+            """,raw -> {
+                if (isFinishing() || isDestroyed() || choosing) return;
+                List<String> pages = DigestBinding.pages(decode(raw));
+                if (pages.isEmpty()) {
+                    if (automatic) return;
+                    status.setText(tr("未找到页面。展开任务说明再读取，或返回手填页面链接。",
+                        "Open task instructions and retry, or go back and paste the page link."));
+                    return;
+                }
+                choosing=true;
+                new AlertDialog.Builder(this).setTitle(tr("确认绑定页面","Confirm linked page"))
+                    .setOnDismissListener(dialog -> choosing=false)
+                    .setItems(pages.toArray(new String[0]),(dialog,index) -> {
+                        setResult(RESULT_OK,new Intent().putExtra("link",pages.get(index)));
+                        finish();
+                    }).setNegativeButton(android.R.string.cancel,null).show();
+            });
+    }
+
+    private static String decode(String raw) {
+        try {
+            Object value = new JSONTokener(raw).nextValue();
+            if (value instanceof String text) return text;
+        } catch (Exception ignored) {}
+        return "";
     }
 
     private void send() {
-        if (sent) return;
+        if (sent || sending) return;
+        sending = true;
         submit.setEnabled(false);
         String script = """
             ((value) => {
@@ -137,6 +184,8 @@ public final class DigestTask extends Activity {
         web.evaluateJavascript(script+"("+JSONObject.quote(prompt)+")",result -> {
             if (!"true".equals(result)) {
                 status.setText(tr("请先登录并打开空白对话，或复制指令手动粘贴。", "Sign in and open an empty chat, or copy and paste manually."));
+                sending=false;
+                attempts=91;
                 submit.setEnabled(true);
                 return;
             }
@@ -145,7 +194,12 @@ public final class DigestTask extends Activity {
     }
 
     private void sendIfUnchanged() {
-        if (isFinishing() || isDestroyed() || !hasWindowFocus()) return;
+        if (isFinishing() || isDestroyed()) return;
+        if (!hasWindowFocus()) {
+            status.setText(tr("请检查草稿并手动发送","Check the draft and send manually"));
+            web.postDelayed(this::inspectReply,1500);
+            return;
+        }
         String script = """
             ((value) => {
               if (location.origin !== 'https://chatgpt.com' || location.pathname !== '/') return false;
@@ -160,31 +214,49 @@ public final class DigestTask extends Activity {
         web.evaluateJavascript(script+"("+JSONObject.quote(prompt)+")",result -> {
             sent = "true".equals(result);
             status.setText(sent ? tr("已点击发送，等待 ChatGPT 确认任务和下次运行时间", "Sent. Waiting for schedule confirmation and next run time.") : tr("请核对下方输入框，手动点击发送", "Check the input below and tap Send."));
-            if (sent) web.postDelayed(this::inspectReply,2500);
+            web.postDelayed(this::inspectReply,2500);
         });
     }
 
     private int checks;
     private void inspectReply() {
-        if (isFinishing() || isDestroyed() || ++checks>36) return;
-        web.evaluateJavascript("""
-            (() => {
-              if (location.origin !== 'https://chatgpt.com') return false;
-              const reply = document.querySelector('[data-message-author-role="assistant"]');
-              if (!reply || document.querySelector('[data-testid="stop-button"]')) return false;
-              return reply.innerText.includes('定时任务已创建') ? 2 : 1;
-            })()
-            """,result -> {
-                if ("2".equals(result)) status.setText(tr("ChatGPT 回复已创建，请核对任务确认卡和下次运行时间。", "Check the confirmation card and next run time."));
-                else if ("1".equals(result)) status.setText(tr("已收到回复，请核对创建结果和执行时间。", "Reply received. Verify creation and schedule."));
-                else web.postDelayed(this::inspectReply,2500);
-            });
+        if (isFinishing() || isDestroyed()) return;
+        if (++checks>120) {
+            status.setText(tr("尚未核实创建结果，请查看任务记录或手动绑定。","Check task history or bind manually."));
+            return;
+        }
+        String script = """
+            ((token) => {
+              if (location.origin !== 'https://chatgpt.com' || document.querySelector('[data-testid="stop-button"]')) return '';
+              const messages = [...document.querySelectorAll('[data-message-author-role]')];
+              const start = messages.findIndex(m => m.dataset.messageAuthorRole==='user' && m.innerText.includes(token));
+              if (start<0) return '';
+              const reply = messages.slice(start+1).reverse().find(m=>m.dataset.messageAuthorRole==='assistant');
+              return reply?.innerText || '';
+            })
+            """;
+        web.evaluateJavascript(script+"("+JSONObject.quote(token)+")",raw -> {
+            if (isFinishing() || isDestroyed()) return;
+            String reply = decode(raw).trim().replaceAll("\\n\\s*\\n","\n");
+            String page = DigestBinding.confirmedPage(reply,token,link);
+            if (page!=null) {
+                String chat = DigestBinding.taskLink(web.getUrl()) ? web.getUrl() : "";
+                setResult(RESULT_OK,new Intent().putExtra("link",page).putExtra("taskLink",chat)
+                    .putExtra("next",reply.substring(reply.lastIndexOf("NEXT ")+5)));
+                finish();
+                return;
+            }
+            if (!reply.isEmpty()) status.setText(tr("未能自动确认，请核对任务和页面链接，可返回手动绑定。",
+                "Check the task and page link. You can go back to bind manually."));
+            web.postDelayed(this::inspectReply,2000);
+        });
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putString("prompt",prompt);
-        state.putBoolean("sent",sent);
+        state.putString("token",token);
+        state.putBoolean("sent",sent || sending);
+        if (web!=null) state.putString("resumeUrl",web.getUrl());
     }
 
     @Override protected void onDestroy() {
