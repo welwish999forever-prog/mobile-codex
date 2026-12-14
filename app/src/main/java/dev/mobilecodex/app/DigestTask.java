@@ -18,7 +18,8 @@ public final class DigestTask extends Activity {
 
     private WebView web;
     private TextView status;
-    private Button submit;
+    private Button submit, copy;
+    private FrameLayout overlay;
     private String prompt;
     private boolean sent;
 
@@ -28,8 +29,8 @@ public final class DigestTask extends Activity {
     private String resumeUrl;
 
     @Override protected void onCreate(Bundle state) {
-        if (getIntent().getStringExtra("lookup")==null)
-            setTheme(android.R.style.Theme_Material_Light_Dialog_Alert);
+        if (getIntent().getStringExtra("lookup")!=null)
+            setTheme(android.R.style.Theme_Material_Light);
         super.onCreate(state);
         lookup = getIntent().getStringExtra("lookup");
         link = getIntent().getStringExtra("link");
@@ -66,15 +67,51 @@ public final class DigestTask extends Activity {
         submit.setOnClickListener(v -> {
             if (lookup!=null) { findPage(false); return; }
             submit.setVisibility(android.view.View.GONE);
+            copy.setVisibility(android.view.View.GONE);
             attempts=0;
             if (sent) { checks=0; inspectReply(); }
             else { web.reload(); web.postDelayed(this::autoSend,1200); }
         });
         box.addView(submit);
+        if (lookup==null) {
+            copy=new Button(this);
+            copy.setText(tr("复制创建指令","Copy creation request"));
+            copy.setVisibility(android.view.View.GONE);
+            copy.setOnClickListener(v -> {
+                getSystemService(android.content.ClipboardManager.class).setPrimaryClip(
+                    android.content.ClipData.newPlainText(tr("创建定时任务","Create schedule"),prompt));
+                status.setText(tr("已复制。可粘贴到 ChatGPT 空白对话，创建后在卡片中绑定已有任务。","Copied. Paste into a new ChatGPT chat, then link the existing task to the card."));
+            });
+            box.addView(copy);
+        }
         web = new WebView(this);
-        box.addView(web,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(box);
-        if (lookup==null) showLogin(false);
+        if (lookup!=null) {
+            box.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+            setContentView(box);
+        } else {
+            FrameLayout root=new FrameLayout(this);
+            root.addView(web,new FrameLayout.LayoutParams(-1,-1));
+            overlay=new FrameLayout(this);
+            overlay.setBackgroundColor(0x66000000);
+            overlay.setClickable(true);
+            overlay.setFocusableInTouchMode(true);
+            root.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
+            LinearLayout panel=box;
+            panel.setBackgroundColor(0xfffafafa);
+            int pad=(int)(16*getResources().getDisplayMetrics().density);
+            panel.setPadding(pad,pad,pad,pad);
+            TextView name=new TextView(this);
+            name.setText(getIntent().getStringExtra("title"));
+            name.setTextColor(0xff161616);
+            name.setTextSize(20);
+            status.setTextColor(0xff333333);
+            panel.addView(name,0);
+            FrameLayout.LayoutParams progress=new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.CENTER);
+            progress.setMargins(pad,pad,pad,pad);
+            overlay.addView(panel,progress);
+            setContentView(root);
+            showLogin(false);
+        }
         WebSettings settings = web.getSettings();
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -104,11 +141,17 @@ public final class DigestTask extends Activity {
     private boolean loginVisible;
     private void showLogin(boolean visible) {
         loginVisible=visible;
-        int width=getResources().getDisplayMetrics().widthPixels;
-        getWindow().setLayout(visible ? -1 : (int)(width*0.9),visible ? -1 : -2);
+        overlay.setVisibility(visible ? android.view.View.GONE : android.view.View.VISIBLE);
         web.setImportantForAccessibility(visible ? android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        web.setVisibility(visible ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
-        web.setLayoutParams(new LinearLayout.LayoutParams(-1,visible ? 0 : 1,visible ? 1 : 0));
+        // Keep Chromium's layout viewport at phone size while the status panel covers the page.
+        web.setAlpha(visible ? 1f : 0f);
+        if (visible) {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            web.requestFocus();
+        } else {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            overlay.requestFocus();
+        }
     }
 
     private String waiting() {
@@ -121,6 +164,7 @@ public final class DigestTask extends Activity {
         sending=false;
         status.setText(detail);
         submit.setVisibility(android.view.View.VISIBLE);
+        if (copy!=null && !sent) copy.setVisibility(android.view.View.VISIBLE);
     }
 
     private void autoSend() {
@@ -215,7 +259,7 @@ public final class DigestTask extends Activity {
     }
 
     private static final String COMPOSER = """
-        const box=[...document.querySelectorAll('#prompt-textarea,main [contenteditable="true"],form textarea')]
+        const box=[...document.querySelectorAll('#prompt-textarea,[data-testid="composer-text-input"],form [contenteditable="true"],main [contenteditable="true"],form textarea,textarea[placeholder]')]
           .find(el=>(el.isContentEditable || el.tagName==='TEXTAREA') && el.getClientRects().length);
         const valueOf=()=>box?.tagName==='TEXTAREA' ? box.value : box?.innerText;
         const compact=s=>(s||'').replace(/\\s+/g,' ').trim();
@@ -237,23 +281,30 @@ public final class DigestTask extends Activity {
         String script="((value,allowClick)=>{" + COMPOSER + """
             if (location.origin!=='https://chatgpt.com' || location.pathname!=='/' ||
                 document.querySelector('[data-message-author-role]')) return 'wrongChat';
-            if (!box) return 'pending';
+            if (!box) return 'noEditor';
             if (!compact(valueOf())) {
               box.focus();
               if (box.tagName==='TEXTAREA') {
                 Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,value);
               } else {
-                document.execCommand('insertText',false,value);
+                // Rich-text editors can maintain their own document model.
+                try {
+                  const data=new DataTransfer();
+                  data.setData('text/plain',value);
+                  box.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+                } catch (_) {}
+                if (!compact(valueOf())) document.execCommand('insertText',false,value);
                 if (!compact(valueOf())) box.textContent=value;
               }
               box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:value}));
-              return 'pending';
+              return 'filling';
             }
             if (compact(valueOf())!==compact(value)) return 'draft';
             if (!allowClick) return 'pending';
-            const button=document.querySelector('button[data-testid="send-button"],button#composer-submit-button[aria-label*="Send" i],button#composer-submit-button[aria-label*="发送"]');
-            if (!button || button.disabled || button.getAttribute('aria-disabled')==='true' ||
-                !button.getClientRects().length || button.querySelector('[data-testid="voice-mode-button"]')) return 'pending';
+            const button=[...document.querySelectorAll('button[data-testid="send-button"],button#composer-submit-button[aria-label*="Send" i],button#composer-submit-button[aria-label*="发送"],form button[type="submit"][aria-label*="Send" i],form button[type="submit"][aria-label*="发送"]')].find(b=>b.getClientRects().length);
+            if (!button) return 'noButton';
+            if (button.disabled || button.getAttribute('aria-disabled')==='true' ||
+                !button.getClientRects().length || button.querySelector('[data-testid="voice-mode-button"]')) return 'disabled';
             button.click();
             return 'clicked';
         })""";
@@ -265,10 +316,19 @@ public final class DigestTask extends Activity {
                 sent=true;
                 status.setText(waiting());
                 web.postDelayed(this::inspectReply,1000);
-            } else if ("pending".equals(result) && ++submitChecks<40) {
+            } else if (java.util.Arrays.asList("pending","noEditor","filling","noButton","disabled").contains(result) && ++submitChecks<60) {
                 web.postDelayed(this::submitWhenReady,500);
             } else {
-                retry(tr("未发送。无法在空白对话中提交指令，请重试。","Request not sent. Could not submit in an empty chat. Retry."));
+                String detail=switch (result) {
+                    case "wrongChat" -> tr("当前页面不是空白对话。","The page is not an empty chat.");
+                    case "draft" -> tr("输入框内容与本次指令不同，已保留草稿。","The editor contains a different draft. It was preserved.");
+                    case "noEditor" -> tr("页面未出现可用的输入框。","The chat editor did not appear.");
+                    case "noButton" -> tr("指令已填入，但找不到发送按钮。","The request is filled in, but the Send button was not found.");
+                    case "disabled" -> tr("指令已填入，但发送按钮尚不可用。","The request is filled in, but Send is disabled.");
+                    case "filling" -> tr("网页输入框未保留指令。","The editor did not retain the request.");
+                    default -> tr("无法读取网页控件状态。","Could not read the chat controls.");
+                };
+                retry(tr("未发送。","Request not sent. ")+detail);
             }
         });
     }
