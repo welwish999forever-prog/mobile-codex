@@ -68,7 +68,8 @@ public class DigestSettings extends Activity {
         button("预览并检查字段",v -> showPreview());
         manual = input("可选 · 手动填写今日内容", "",4);
         manual.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(500)});
-        button("保存卡片",v -> save());
+        button("保存卡片",v -> save(false));
+        Button task = button("保存并新建 GPT 定时任务",v -> save(true));
         TextView note = new TextView(this);
         note.setText("首次在内置页面登录并读取成功后开始后台刷新。通知使用权可读取全部通知，仅原版通知模式需要。");
         form.addView(note);
@@ -78,6 +79,7 @@ public class DigestSettings extends Activity {
         });
         Runnable mode = () -> {
             boolean page = custom.isChecked();
+            task.setVisibility(page || DigestFilter.daily(value(key)) ? View.VISIBLE : View.GONE);
             key.setVisibility(page ? View.GONE : View.VISIBLE);
             access.setVisibility(page ? View.GONE : View.VISIBLE);
             read.setVisibility(page ? View.VISIBLE : View.GONE);
@@ -172,7 +174,7 @@ public class DigestSettings extends Activity {
         } catch (IllegalArgumentException e) { preview.setText(e.getMessage()); }
     }
 
-    private void save() {
+    private void save(boolean createTask) {
         boolean page=custom.isChecked();
         String link=value(url), word=page ? "" : value(key);
         if (value(title).isEmpty()) { message("请填写卡片名称"); return; }
@@ -181,6 +183,18 @@ public class DigestSettings extends Activity {
         }
         try { DigestFields.selection(value(fields)); }
         catch (IllegalArgumentException e) { message(e.getMessage()); return; }
+        String spec=value(fields);
+        if (createTask) {
+            if (!DigestPage.valid(link) || (!page && !DigestFilter.daily(word))) {
+                message("请先关联 ChatGPT 页面"); return;
+            }
+            if (page && spec.isEmpty()) {
+                String body=hasSample() ? sample : link.equals(prefs.getString("url","")) && prefs.getBoolean("custom",false)
+                    ? prefs.getString("body","") : "";
+                spec=String.join("\n",DigestFields.rows(body).keySet());
+                if (spec.isEmpty()) { message("请先填写字段或从页面读取字段"); return; }
+            }
+        }
         SharedPreferences.Editor edit=prefs.edit();
         if (!link.equals(prefs.getString("url","")) || !word.equals(prefs.getString("key",""))
                 || page!=prefs.getBoolean("custom",false)) edit.clear();
@@ -194,6 +208,10 @@ public class DigestSettings extends Activity {
         if (!page) DigestListener.refresh(this);
         DigestWidget.draw(this,id);
         if (value(manual).isEmpty()) DigestPageJob.schedule(this,id);
+        if (createTask) {
+            startActivity(new Intent(this,DigestTask.class).putExtra("title",value(title))
+                .putExtra("link",link).putExtra("spec",spec).putExtra("custom",page));
+        }
         finish();
     }
 }

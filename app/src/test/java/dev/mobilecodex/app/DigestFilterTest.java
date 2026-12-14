@@ -42,4 +42,14 @@ public class DigestFilterTest {
         assertTrue(DigestFields.template("截止时间=截止").contains("截止时间：待核实"));
         assertEquals("行动：今日无安排",DigestFields.display("保研 12/14 政策：无\n任务：今日无安排","任务=行动"));
     }
+    @Test public void taskKeepsSourceFieldsAndSkill() {
+        String prompt = DigestFields.taskPrompt("备赛","https://chatgpt.com/space/demo",
+            "今日推进\n报名截止=截止",true,"每天 08:00","检查报名通知");
+        assertTrue(prompt.contains("$generate-daily-card"));
+        assertTrue(prompt.contains("每天 08:00"));
+        assertTrue(prompt.contains("https://chatgpt.com/space/demo"));
+        assertTrue(prompt.contains("今日推进：待核实\n报名截止：待核实"));
+        assertTrue(DigestFields.taskPrompt("保研","demo","",false,"每周一 09:00","查公告")
+            .contains("【保研日报 YYYY-MM-DD】"));
+    }
 }

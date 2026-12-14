@@ -67,6 +67,19 @@ final class DigestFields {
         return String.join("\n",lines);
     }
 
+    static String taskPrompt(String title, String url, String spec, boolean custom, String schedule, String instructions) {
+        String format = custom ? template(spec) :
+            "使用 $generate-daily-card 的保研兼容格式生成一行【保研日报 YYYY-MM-DD】政策：待核实｜任务：待核实【完】";
+        return "请在 ChatGPT 创建并启用一个定时任务「"+title+"」，北京时间 "+schedule+
+            "（Asia/Shanghai）。先检查同一页面和主题是否已有任务，已有时请提示我，避免重复创建。\n"+
+            "请将以下执行要求完整写入定时任务，确保每次运行都执行：\n"+instructions+
+            "\n每次运行必须调用 $generate-daily-card 生成卡片。先读取 "+url+
+            " ，仅原位替换该页唯一的对应摘要块，首次写入时放在顶部，保留其他正文。"+
+            "日期用当天北京时间，字段名、顺序和结束标记固定。无新增时明确填写，核查失败写待核实。"+
+            "技能不可用时报告原因并按下面的模板生成。写完读回检查日期、字段与格式，必要时修正一次。\n"+
+            format+"\n以上为任务内容。请实际创建任务，只有在确认创建成功后才回复「定时任务已创建」和下次运行时间；否则说明已有任务或失败原因。";
+    }
+
     static String template(String spec) {
         Map<String,String> selected = selection(spec);
         if (selected.isEmpty()) throw new IllegalArgumentException("请先填写字段名");

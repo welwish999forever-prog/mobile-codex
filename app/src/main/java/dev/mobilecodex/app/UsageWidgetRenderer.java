@@ -127,6 +127,29 @@ final class UsageWidgetRenderer {
         float titleX = pad + badge * 2 + (micro ? 4 : 6);
         text(canvas, paint, name(provider), titleX, headCenter + titleSize * .36f, titleSize, ink, w - titleX - (refresh ? 34 : pad), true);
 
+        if ("codex".equals(provider) && !detailed && w >= 80 && h >= 76) {
+            // current() sorts by remaining quota, so pick each window independently.
+            UsageWidgetData.Limit session = null, week = null;
+            for (UsageWidgetData.Limit row : rows) {
+                String window = kind(tail(row.label()));
+                if (session == null && "session".equals(window)) session = row;
+                if (week == null && "week".equals(window)) week = row;
+            }
+            if (session != null || week != null) {
+                float start = headBottom + 3;
+                float end = h - pad;
+                boolean showStamp = h >= 146;
+                if (showStamp) {
+                    text(canvas,paint,stamp,pad,end,10,muted,w-2*pad,false);
+                    end -= 14;
+                }
+                float step = (end-start)/2;
+                quotaLine(canvas,paint,session,"5h",pad,w-pad,start,step,now,ink,muted,accent,track);
+                quotaLine(canvas,paint,week,chinese(context) ? "周" : "7d",pad,w-pad,start+step,step,now,ink,muted,accent,track);
+                return bitmap;
+            }
+        }
+
         if (micro) {
             float numSize = clamp(h * .22f, 13, 16);
             float barHeight = clamp(h * .13f, 6, 9);
@@ -176,6 +199,32 @@ final class UsageWidgetRenderer {
         }
         return bitmap;
     }
+    private static void quotaLine(Canvas canvas, Paint paint, UsageWidgetData.Limit row, String window,
+            float left, float right, float top, float height, long now, int ink, int muted, int accent, int track) {
+        float width = right-left;
+        float size = clamp(Math.min(height*.46f,width*.16f),10,20);
+        float y = top + (height>=28 ? height*.48f : height*.68f);
+        float labelWidth = Math.min(width*.30f,25);
+        text(canvas,paint,window,left,y,Math.min(12,size),muted,labelWidth,true);
+        String percent = row == null ? "—" : Math.round(row.remaining())+"%";
+        float x = left+labelWidth;
+        text(canvas,paint,percent,x,y,size,ink,right-x,true);
+        if (row != null && row.resetsAt()>now && width>=109) {
+            long mins = (row.resetsAt()-now+59999)/60000;
+            String reset = mins>=1440 ? mins/1440+"d "+mins%1440/60+"h" :
+                mins>=60 ? mins/60+"h "+mins%60+"m" : mins+"m";
+            paint.setTextSize(10);
+            paint.setTypeface(Typeface.DEFAULT);
+            float pos = right-paint.measureText(reset)-1;
+            if (pos>x+size*2.65f) text(canvas,paint,reset,pos,y,10,muted,right-pos,false);
+        }
+        if (height>=28) {
+            double amount = row==null ? 0 : row.remaining();
+            float bottom = top+height*.84f;
+            bar(canvas,paint,left,bottom-Math.min(7,height*.16f),right,bottom,amount,gaugeColor(amount,accent),track);
+        }
+    }
+
     private static float clamp(float value, float min, float max) { return Math.max(min, Math.min(max, value)); }
     private static int withAlpha(int color, int alpha) { return (color & 0xffffff) | (alpha << 24); }
     private static int gaugeColor(double remaining, int accent) { return remaining >= 0 && remaining <= 20 ? Color.rgb(229, 92, 92) : accent; }
