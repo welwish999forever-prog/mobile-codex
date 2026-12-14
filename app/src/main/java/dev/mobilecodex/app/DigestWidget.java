@@ -62,15 +62,16 @@ public class DigestWidget extends AppWidgetProvider {
         boolean today = pageMode ? DigestFilter.current(time,System.currentTimeMillis()) : android.text.format.DateUtils.isToday(time);
         boolean manual = s.getBoolean("manual", false);
         boolean seen = android.text.format.DateUtils.isToday(s.getLong("seen", 0));
+        boolean english = AppLanguage.locale(c).getLanguage().equals("en");
         String status;
         if (url.isEmpty()) status = c.getString(R.string.digest_start);
         else if (today && (enabled || manual || page)) {
             status = s.getString("body", "");
-            if (!manual && pageMode) status = DigestFields.display(status,s.getString("fields",""));
+            if (!manual && pageMode) status = DigestFields.display(status,s.getString("fields",""),s.getString("limits",""),english);
         }
         else if (pageMode) {
             status = s.getString("problem","点此打开页面并同步今日摘要");
-            if (time > 0) status += "\n上次内容 "+DigestFields.date(time)+"\n"+(manual ? s.getString("body","") : DigestFields.display(s.getString("body",""),s.getString("fields","")));
+            if (time > 0) status += "\n上次内容 "+DigestFields.date(time)+"\n"+(manual ? s.getString("body","") : DigestFields.display(s.getString("body",""),s.getString("fields",""),s.getString("limits",""),english));
         }
         else if (!enabled) status = zh ? "请在设置中开启通知使用权" : c.getString(R.string.digest_off);
         else if (!DigestListener.connected()) status = zh ? "通知服务未连接，点设置重新连接" : "Listener offline. Open setup to reconnect.";

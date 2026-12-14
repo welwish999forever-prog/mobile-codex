@@ -14,6 +14,10 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 
 public final class DigestPage extends Activity {
+    private static String tr(Context context,String zh,String en) {
+        return AppLanguage.locale(context).getLanguage().equals("en") ? en : zh;
+    }
+
     private Reader reader;
     private WebView web;
     private int widgetId;
@@ -36,16 +40,16 @@ public final class DigestPage extends Activity {
         if (id < 0 || !valid(url)) { finish(); return; }
         widgetId = id;
         pageUrl = url;
-        setTitle("每日卡片");
+        setTitle(tr(this,"每日卡片", "Daily card"));
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         LinearLayout actions = new LinearLayout(this);
         box.addView(actions);
-        local = action(actions, "本地全文", v -> showLocal());
-        action(actions, "刷新原页", v -> openPage(preview));
-        action(actions, "外部打开", v -> {
+        local = action(actions, tr(this,"本地全文", "Local copy"), v -> showLocal());
+        action(actions, tr(this,"刷新原页", "Refresh"), v -> openPage(preview));
+        action(actions, tr(this,"外部打开", "Open externally"), v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
-            catch (ActivityNotFoundException e) { Toast.makeText(this,"没有可用的浏览器",Toast.LENGTH_SHORT).show(); }
+            catch (ActivityNotFoundException e) { Toast.makeText(this,tr(this,"没有可用的浏览器", "No browser available"),Toast.LENGTH_SHORT).show(); }
         });
         status = new TextView(this);
         int pad = Math.round(16 * getResources().getDisplayMetrics().density);
@@ -88,8 +92,8 @@ public final class DigestPage extends Activity {
         if (!available) return false;
         String time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
             .withZone(DigestFields.ZONE).format(Instant.ofEpochMilli(saved));
-        String label = DigestFilter.current(saved,System.currentTimeMillis()) ? "本地全文" : "上次全文";
-        status.setText(label + " · " + time + " 同步（北京时间）");
+        String label = DigestFilter.current(saved,System.currentTimeMillis()) ? tr(this,"本地全文", "Local copy") : tr(this,"上次全文", "Previous copy");
+        status.setText(label + " · " + time + tr(this," 同步（北京时间）", " synced (Beijing time)"));
         report.setText(text);
         scroll.setVisibility(View.VISIBLE);
         if (web != null) web.setVisibility(View.GONE);
@@ -111,7 +115,7 @@ public final class DigestPage extends Activity {
         }
         scroll.setVisibility(View.GONE);
         web.setVisibility(View.VISIBLE);
-        status.setText("正在读取原页，登录后可点刷新原页");
+        status.setText(tr(this,"正在读取原页，登录后可点刷新原页", "Loading. After signing in, tap Refresh."));
         if (preview != null) {
             reader.preview = body -> {
                 if (body != null) setResult(RESULT_OK,new Intent().putExtra("body",body).putExtra("url",url));
@@ -160,7 +164,7 @@ public final class DigestPage extends Activity {
         final Handler handler = new Handler(Looper.getMainLooper());
         int generation;
         java.util.function.Consumer<String> preview;
-        String problem = "无法读取，请检查网络或登录状态";
+        String problem;
         boolean custom;
         String candidate;
         String fullText;
@@ -198,7 +202,7 @@ public final class DigestPage extends Activity {
             candidate = null;
             fullText = null;
             started = System.currentTimeMillis();
-            problem = "无法读取，请检查网络或登录状态";
+            problem = tr(context,"无法读取，请检查网络或登录状态", "Check your connection and sign-in status");
             custom = preview != null || DigestWidget.prefs(context,id).getBoolean("custom",false);
             int token=generation;
             handler.postDelayed(() -> finish(token,null),visible?120000:35000);
@@ -263,7 +267,7 @@ public final class DigestPage extends Activity {
                             }
                         }
                         problem = source.contains(DigestFields.date(now))
-                            ? "摘要格式异常，请检查字段和结束标记" : "今日摘要尚未更新";
+                            ? tr(context,"摘要格式异常，请检查字段和结束标记", "Check the summary format and end marker") : tr(context,"今日摘要尚未更新", "Today's summary is not ready");
                         if (body == null && (!visible || preview != null)) { finish(token,null); return; }
                     }
                 } catch (Exception ignored) {}
@@ -279,8 +283,8 @@ public final class DigestPage extends Activity {
             if (url.equals(s.getString("url","")) && s.getLong("lastReadStarted",0) <= started
                     && (visible || !s.getBoolean("manual",false)) && DigestWidget.usesPage(s) && custom == s.getBoolean("custom",false)) {
                 if (custom && body != null && s.getBoolean("strict",false)
-                        && !DigestFields.matchesConfig(body,s.getString("fields",""))) {
-                    problem = "页面字段或正文与配置不符，请检查字段和顺序";
+                        && !DigestFields.matchesConfig(body,s.getString("fields",""),s.getString("limits",""))) {
+                    problem = tr(context,"页面字段或正文与配置不符，请检查字段和顺序", "Check the keywords, order and character limits");
                     body = null;
                 }
                 if (body!=null) {
@@ -288,10 +292,10 @@ public final class DigestPage extends Activity {
                     SharedPreferences.Editor edit = s.edit().remove("problem").putBoolean("pageSync",true)
                         .putString("body",body).putLong("time",now).putLong("lastReadStarted",started)
                         .putBoolean("page",true).putBoolean("manual",false).putBoolean("pageMiss",false);
-                    problem = "摘要已同步，未能提取完整正文";
+                    problem = tr(context,"摘要已同步，未能提取完整正文", "Summary updated. Full text unavailable.");
                     if (fullText != null) {
                         edit.putString("reportText",fullText).putLong("reportTime",now);
-                        problem = "已同步摘要和本地全文";
+                        problem = tr(context,"已同步摘要和本地全文", "Summary and local copy updated");
                     }
                     edit.apply();
                 } else s.edit().putString("problem",problem).putBoolean("pageMiss",true).apply();

@@ -71,4 +71,19 @@ public class DigestFilterTest {
             assertFalse(DigestFields.matchesConfig(invalid,"甲\n乙"));
         assertTrue(DigestFields.matchesConfig("甲："+"🧪".repeat(70),"甲"));
     }
+    @Test public void perFieldLimits() {
+        String spec = "进度=简报\n截止";
+        String body = "进度：🧪甲乙\n截止：今天";
+        assertTrue(DigestFields.matchesConfig(body,spec,"3,2"));
+        assertFalse(DigestFields.matchesConfig(body,spec,"2,2"));
+        assertFalse(DigestFields.matchesConfig(body,spec,"3,1"));
+        assertTrue(DigestFields.matchesConfig("进度：待核实\n截止：今",spec,"1,1"));
+        assertEquals("简报：🧪甲\n截止：今",DigestFields.display(body,spec,"2,1",false));
+        assertEquals("简报：🧪甲乙\n截止：今天",DigestFields.display(body,spec,"",false));
+        for (boolean english : new boolean[]{true,false}) {
+            String prompt = DigestFields.taskPrompt("A","url",spec,true,"08:00","check","2,1",english);
+            assertTrue(prompt.contains("进度 ≤ 2\n截止 ≤ 1"));
+            assertFalse(prompt.contains("简报"));
+        }
+    }
 }
