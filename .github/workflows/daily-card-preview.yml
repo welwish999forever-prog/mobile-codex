@@ -18,7 +18,9 @@ jobs:
         with:
           packages: platforms;android-35 build-tools;35.0.0
       - name: Build and test
-        run: bash gradlew assembleRelease :app:testReleaseUnitTest --tests '*DigestFilterTest' --tests '*AppUpdatesTest' --tests '*AppLanguageTest'
+        run: |
+          python3 tools/welwish-prepare.py
+          bash gradlew assembleRelease :app:testReleaseUnitTest --tests '*DigestFilterTest' --tests '*AppUpdatesTest' --tests '*AppLanguageTest'
       - name: Sign preview with existing app key
         env:
           MOBILE_CODEX_SIGNING_JSON: ${{ secrets.MOBILE_CODEX_SIGNING_JSON }}
