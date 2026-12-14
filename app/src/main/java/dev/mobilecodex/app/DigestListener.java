@@ -7,7 +7,36 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
 public class DigestListener extends NotificationListenerService {
+    private static volatile DigestListener current;
+
+    static boolean connected() { return current != null; }
+
+    static void refresh(android.content.Context c) {
+        DigestListener service = current;
+        try {
+            if (service == null) {
+                android.content.ComponentName component = new android.content.ComponentName(c, DigestListener.class);
+                if (c.getSystemService(android.app.NotificationManager.class).isNotificationListenerAccessGranted(component))
+                    requestRebind(component);
+                return;
+            }
+            StatusBarNotification[] active = service.getActiveNotifications();
+            if (active != null) for (StatusBarNotification item : active)
+                if (item != null && android.text.format.DateUtils.isToday(item.getPostTime()))
+                    service.onNotificationPosted(item);
+        } catch (SecurityException | IllegalStateException ignored) {
+            // Permission or binding can change during a refresh.
+        }
+    }
+
+    @Override public void onListenerDisconnected() {
+        current = null;
+        for (int id : DigestWidget.ids(this)) DigestWidget.draw(this, id);
+    }
+
     @Override public void onListenerConnected() {
+        current = this;
+        refresh(this);
         for (int id : DigestWidget.ids(this)) DigestWidget.draw(this, id);
     }
 
@@ -20,13 +49,27 @@ public class DigestListener extends NotificationListenerService {
         String title = b.getCharSequence(Notification.EXTRA_TITLE, "").toString();
         String text = b.getCharSequence(Notification.EXTRA_BIG_TEXT, "").toString().trim();
         if (text.isEmpty()) text = b.getCharSequence(Notification.EXTRA_TEXT, "").toString();
+        if (text.isEmpty()) {
+            CharSequence[] lines = b.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+            if (lines != null) text = android.text.TextUtils.join("\n", lines);
+        }
+        if (text.isEmpty()) text = b.getCharSequence(Notification.EXTRA_SUB_TEXT, "").toString();
         String combined = title + " " + text;
         for (int id : DigestWidget.ids(this)) {
             SharedPreferences s = DigestWidget.prefs(this, id);
             String key = s.getString("key", "");
-            if (key.isEmpty() || !combined.contains(key) || item.getPostTime() <= s.getLong("time", 0)) continue;
+            if (key.isEmpty() || !android.text.format.DateUtils.isToday(item.getPostTime())) continue;
+            if (!combined.contains(key)) {
+                if (item.getPostTime() > s.getLong("seen", 0)) {
+                    s.edit().putLong("seen", item.getPostTime()).apply();
+                    DigestWidget.draw(this, id);
+                }
+                continue;
+            }
+            if (item.getPostTime() < s.getLong("time", 0)) continue;
             String preview = text.trim().isEmpty() ? title : text;
-            s.edit().putString("body", preview.substring(0, Math.min(500, preview.length())))
+            if (item.getPostTime() == s.getLong("time", 0) && preview.equals(s.getString("body", ""))) continue;
+            s.edit().putBoolean("manual", false).putString("body", preview.substring(0, Math.min(500, preview.length())))
                 .putLong("time", item.getPostTime()).apply();
             DigestWidget.draw(this, id);
         }

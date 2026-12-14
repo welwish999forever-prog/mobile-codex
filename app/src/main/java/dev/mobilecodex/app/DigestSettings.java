@@ -41,8 +41,21 @@ public class DigestSettings extends Activity {
             catch (ActivityNotFoundException e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
         });
         form.addView(access);
+        boolean zh = "保研".equals(key.getText().toString()) || "zh".equals(java.util.Locale.getDefault().getLanguage());
+        if (zh) {
+            setTitle("每日情报");
+            key.setHint("通知关键词");
+            url.setHint("ChatGPT 页面链接");
+            note.setText("系统授予读取全部通知的权限。仅在本机保存匹配的 ChatGPT 摘要。保存时尝试补读今天仍在通知栏中的消息。");
+            access.setText("通知使用权");
+        }
+        EditText summary = new EditText(this);
+        summary.setHint(zh ? "可选：粘贴今日摘要，留空则自动接收" : "Optional: paste today's digest");
+        summary.setMaxLines(5);
+        summary.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(500)});
+        form.addView(summary);
         Button save = new Button(this);
-        save.setText(R.string.digest_save);
+        save.setText(zh ? "保存并补读" : "Save and refresh");
         save.setOnClickListener(v -> {
             String link = url.getText().toString().trim();
             String word = key.getText().toString().trim();
@@ -52,6 +65,10 @@ public class DigestSettings extends Activity {
             }
             if (!word.equals(s.getString("key", "")) || !link.equals(s.getString("url", "")))
                 s.edit().clear().putString("key", word).putString("url", link).apply();
+            DigestListener.refresh(this);
+            String body = summary.getText().toString().trim();
+            if (!body.isEmpty()) s.edit().putBoolean("manual", true).putString("body", body)
+                .putLong("time", System.currentTimeMillis()).apply();
             DigestWidget.draw(this, id);
             finish();
         });

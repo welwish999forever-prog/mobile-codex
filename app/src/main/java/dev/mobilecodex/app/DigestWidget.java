@@ -19,6 +19,7 @@ public class DigestWidget extends AppWidgetProvider {
     }
 
     @Override public void onUpdate(Context c, AppWidgetManager manager, int[] ids) {
+        DigestListener.refresh(c);
         for (int id : ids) draw(c, id);
     }
 
@@ -42,11 +43,22 @@ public class DigestWidget extends AppWidgetProvider {
         boolean small = width > 0 && width < 200;
         v.setTextViewText(R.id.digest_title, s.getString("key", c.getString(R.string.digest_name)));
         v.setInt(R.id.digest_body, "setMaxLines", small ? 2 : 4);
-        v.setTextViewText(R.id.digest_body, url.isEmpty() ? c.getString(R.string.digest_start)
-            : !enabled ? c.getString(R.string.digest_off)
-            : s.getString("body", c.getString(R.string.digest_wait)));
-        v.setTextViewText(R.id.digest_time, time == 0 || !enabled ? "" :
-            new SimpleDateFormat(small ? "MM/dd HH:mm" : "yyyy/MM/dd HH:mm", Locale.getDefault()).format(new Date(time)));
+        boolean zh = "保研".equals(s.getString("key", "")) || "zh".equals(Locale.getDefault().getLanguage());
+        boolean today = android.text.format.DateUtils.isToday(time);
+        boolean manual = s.getBoolean("manual", false);
+        boolean seen = android.text.format.DateUtils.isToday(s.getLong("seen", 0));
+        String status;
+        if (url.isEmpty()) status = c.getString(R.string.digest_start);
+        else if (today && (enabled || manual)) status = s.getString("body", "");
+        else if (!enabled) status = zh ? "请在设置中开启通知使用权" : c.getString(R.string.digest_off);
+        else if (!DigestListener.connected()) status = zh ? "通知服务未连接，点设置重新连接" : "Listener offline. Open setup to reconnect.";
+        else if (seen) status = zh ? "已收到 ChatGPT 通知，未匹配关键词。点卡片看日报" : "No keyword match. Tap for the report.";
+        else status = zh ? "今日未收到摘要，点卡片看日报" : "No digest received today. Tap for the report.";
+        v.setTextViewText(R.id.digest_body, status);
+        if (zh) v.setTextViewText(R.id.digest_edit, "设置");
+        v.setTextViewText(R.id.digest_time, !today || (!enabled && !manual) ? "" :
+            (manual ? (zh ? "手动 " : "Manual ") : "") +
+            new SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()).format(new Date(time)));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent edit = PendingIntent.getActivity(c, id,
             new Intent(c, DigestSettings.class).putExtra("id", id), flags);
