@@ -103,23 +103,23 @@ public class DigestFilterTest {
     }
     @Test public void dailyTaskBinding() {
         String page = "https://chatgpt.com/space/page_1234567890abcdef";
-        String reply = "WELWISH_CREATED abc\n"+page+"\nNEXT 2026-12-16 08:00";
-        assertEquals(page,DigestBinding.confirmedPage(reply,"abc",""));
-        assertEquals(page,DigestBinding.confirmedPage(reply,"abc",page+"/"));
-        assertNull(DigestBinding.confirmedPage(reply,"wrong",""));
-        assertNull(DigestBinding.confirmedPage(reply,"abc",page+"2"));
-        assertNull(DigestBinding.confirmedPage(reply.replace("08:00","99:00"),"abc",""));
-        assertNull(DigestBinding.confirmedPage("Duplicate\n"+reply,"abc",""));
-        assertNull(DigestBinding.confirmedPage(reply.replace("chatgpt.com","example.com"),"abc",""));
+        assertEquals(page,DigestBinding.copiedPage(page+"/?x=1","",10,11));
+        assertEquals(page,DigestBinding.copiedPage(page,page+"/",10,11));
+        assertNull(DigestBinding.copiedPage(page,"",10,9));
+        assertNull(DigestBinding.copiedPage(page,"",0,11));
+        assertNull(DigestBinding.copiedPage(page,page+"2",10,11));
+        assertNull(DigestBinding.copiedPage("https://chatgpt.com/c/abc","",10,11));
+        assertNull(DigestBinding.copiedPage(page.replace("chatgpt.com","chatgpt.com.example.org"),"",10,11));
+        assertNull(DigestBinding.copiedPage(page+"\n"+page,"",10,11));
         assertEquals(java.util.List.of(page,page+"2"),DigestBinding.pages(page+"?x=1\n"+page+"\n"+page+"2"));
         assertTrue(DigestBinding.taskLink("https://chatgpt.com/c/abc"));
         assertTrue(DigestBinding.taskLink("https://chatgpt.com/tasks/abc"));
         assertFalse(DigestBinding.taskLink("https://chatgpt.com.evil.test/tasks/abc"));
         for (boolean english : new boolean[]{true,false}) {
-            String prompt = DigestBinding.request("Demo","","标题=名称\n时间",true,"08:00","check","8,20",english,"abc");
+            String prompt = DigestBinding.request("Demo","","标题=名称\n时间",true,"08:00","check","8,20",english);
             assertTrue(prompt.contains("$generate-daily-card"));
             assertTrue(prompt.contains("标题 ≤ 8\n时间 ≤ 20"));
-            assertTrue(prompt.contains("WELWISH_CREATED abc"));
+            assertNull(DigestBinding.copiedPage(prompt,"",10,11));
             assertTrue(prompt.contains("WELWISH_PAGE_URL"));
         }
     }

@@ -2,7 +2,7 @@ name: Daily card Android preview
 on:
   push:
     branches: [fix/daily-card-chat-editor]
-    paths: ['.github/workflows/daily-card-preview.yml']
+    paths: ['.github/workflows/daily-card-preview.yml', 'app/src/**/Digest*.java']
 permissions:
   contents: read
 jobs:
@@ -36,5 +36,5 @@ jobs:
         with:
           name: daily-card-preview
           path: welwish-daily-card-preview-arm64.apk
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
